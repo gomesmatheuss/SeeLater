@@ -59,6 +59,8 @@ class MainPage(ft.Row):
 
         elif page_key == "tags":
 
+            self.tags_page.load_tags()
+
             self.content_area.content = self.tags_page
             self.page.floating_action_button = None
 

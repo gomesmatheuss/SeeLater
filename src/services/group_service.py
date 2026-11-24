@@ -1,12 +1,22 @@
+
+import os
+
 from services.db_service import (
     get_all_groups,
     get_group_by_id,
     get_group_items,
     get_all_tags,
     get_all_videos,
-    update_group_item
+    update_group_item,
+    move_group_item,
+    delete_group_item_with_history,
+    update_deleted_item_thumb_status
 )
-from services.video_service import ensure_video_thumbnail
+
+from services.video_service import (
+    ensure_video_thumbnail,
+    CACHE_DIR
+)
 
 from models.enums.load_status import LoadStatus
 from models.video import Video
@@ -285,6 +295,63 @@ class GroupService:
         return self.get_item_tags(item)
 
     # --------------------------------------------------
+    # EXCLUSÃO
+    # --------------------------------------------------
+
+    def delete_item(self, group_id, item_id):
+        """
+        Exclui permanentemente um item do grupo,
+        registra a exclusão e remove a thumbnail
+        caso não existam outras referências ao conteúdo.
+        """
+
+        result = delete_group_item_with_history(
+            group_id,
+            item_id
+        )
+
+        thumbnail_deleted = False
+        media_id = result.get("media_id")
+
+        if not result.get("has_other_references"):
+            thumbnail_path = result.get("thumbnail_path")
+
+            if thumbnail_path:
+                try:
+                    cache_dir = os.path.abspath(CACHE_DIR)
+                    file_path = os.path.abspath(thumbnail_path)
+
+                    if (
+                        os.path.commonpath([cache_dir, file_path]) == cache_dir
+                        and file_path != cache_dir
+                        and os.path.isfile(file_path)
+                    ):
+                        os.remove(file_path)
+                        thumbnail_deleted = True
+
+                except (OSError, ValueError):
+                    pass
+
+            if thumbnail_deleted:
+                update_deleted_item_thumb_status(
+                    result["history_id"],
+                    True
+                )
+
+            if media_id:
+                self.checked_video_thumbnails.discard(media_id)
+
+        # Invalida o cache do grupo afetado.
+        self.items_cache.pop(str(group_id), None)
+
+        # Atualiza a lista de grupos na próxima consulta.
+        self.groups_cache = None
+
+        result["thumbnail_deleted"] = thumbnail_deleted
+
+        return result
+
+    # --------------------------------------------------
     # CACHE
     # --------------------------------------------------
 
@@ -296,7 +363,6 @@ class GroupService:
 
         self.tags_by_name.clear()
         self.tags_loaded = False
-
 
     def mark_item_as_watched(self, group_id, item_id):
 
@@ -310,3 +376,21 @@ class GroupService:
 
         # Invalida somente o cache deste grupo.
         self.items_cache.pop(str(group_id), None)
+
+    def move_item(self, source_group_id, item_id, destination_group_id):
+        """
+        Move um item entre grupos e invalida os caches envolvidos.
+        """
+
+        move_group_item(
+            source_group_id,
+            item_id,
+            destination_group_id
+        )
+
+        # Invalida somente os caches dos grupos envolvidos.
+        self.items_cache.pop(str(source_group_id), None)
+        self.items_cache.pop(str(destination_group_id), None)
+
+        # Atualiza a lista de grupos na próxima consulta.
+        self.groups_cache = None

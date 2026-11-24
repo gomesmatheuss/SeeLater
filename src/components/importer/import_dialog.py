@@ -48,6 +48,7 @@ class ImportItemsDialog(ft.AlertDialog):
         self.metadata_requests = {}
         self.dialog_closed = False
         self.close_confirmation = False
+        self.import_confirmation = False
 
         self.existing_urls = {
             item.get("url", "").strip()
@@ -106,7 +107,7 @@ class ImportItemsDialog(ft.AlertDialog):
             text="Importar",
             icon=ft.Icons.DOWNLOAD,
             disabled=True,
-            on_click=self.import_selected_items
+            on_click=self.confirm_import
         )
 
         self.modal = True
@@ -207,7 +208,7 @@ class ImportItemsDialog(ft.AlertDialog):
         self.actions_padding = ft.padding.only(
             left=40,
             right=40,
-            top=-15,
+            top=0,
             bottom=12
         )
 
@@ -499,18 +500,81 @@ class ImportItemsDialog(ft.AlertDialog):
     # IMPORTAÇÃO PARA O GRUPO
     # ---------------------------------------------------------
 
-    def import_selected_items(self, e):
+    def confirm_import(self, e=None):
 
-        selected_items = [
+        importable_items = [
             item for item in self.items
-            if item["selected"] and not item["duplicate"]
+            if not item["duplicate"]
         ]
 
-        if not selected_items:
+        if not importable_items:
             self.show_message(
-                "Selecione pelo menos um item para importar."
+                "Não existem itens válidos para importar."
             )
             return
+
+        self.import_confirmation = True
+        self.pending_import_items = importable_items
+
+        self.title = ft.Text("Confirmar importação")
+
+        self.content = ft.Text(
+            f"Deseja importar {len(importable_items)} "
+            f"itens válidos?"
+        )
+
+        self.actions = [
+            ft.TextButton(
+                "Cancelar",
+                on_click=self.cancel_import_confirmation
+            ),
+            ft.TextButton(
+                "Confirmar",
+                on_click=self.confirmed_import
+            )
+        ]
+
+        self.update()
+
+
+    def cancel_import_confirmation(self, e=None):
+
+        if not self.import_confirmation:
+            return
+
+        self.import_confirmation = False
+        self.pending_import_items = []
+
+        self.title = self.preview_title
+        self.content = self.preview_content
+        self.actions = self.preview_actions
+
+        self.update()
+
+
+    def confirmed_import(self, e=None):
+
+        if not self.import_confirmation:
+            return
+
+        items_to_import = self.pending_import_items
+
+        self.import_confirmation = False
+        self.pending_import_items = []
+
+        self.title = self.preview_title
+        self.content = self.preview_content
+        self.actions = self.preview_actions
+
+        self.update()
+
+        self.import_selected_items(
+            items_to_import=items_to_import
+        )
+
+    def import_selected_items(self, items_to_import=None):
+
+        selected_items = items_to_import or []
 
         imported_items = []
         errors = []
@@ -777,6 +841,10 @@ class ImportItemsDialog(ft.AlertDialog):
     def close(self, e=None):
 
         if self.dialog_closed:
+            return
+
+        if self.import_confirmation:
+            self.cancel_import_confirmation()
             return
 
         if not self.metadata_requests:

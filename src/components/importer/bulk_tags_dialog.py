@@ -159,7 +159,7 @@ class BulkTagsDialog:
             )
 
         return ft.Container(
-            height=280,
+            height=260,
             content=content
         )
 

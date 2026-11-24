@@ -348,27 +348,6 @@ def run_tests():
 
 if __name__ == "__main__":
     # run_tests()
-    from models.enums.media_type import MediaType
-    from components.media_card_assembler import MediaCardAssembler
+    from services.db_service import debug_tag_usage
 
-    item = {
-        "media_type": MediaType.TWITTER_TWEET,
-        "url": "https://x.com/test/status/123",
-        "tweet_text": "Este é um tweet de teste.",
-        "author_name": "Usuário Teste",
-        "author_username": "@teste",
-        "thumbnail_path": None,
-        "author_profile_image_path": None,
-        "media_images": [],
-        "like_count": 120,
-        "repost_count": 25,
-        "tweet_date": None
-    }
-
-    card = MediaCardAssembler.create_card(
-        item=item,
-        page=page,
-        tags=[]
-    )
-
-    print(type(card).__name__)
+    debug_tag_usage("3D Print")

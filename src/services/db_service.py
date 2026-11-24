@@ -1,7 +1,6 @@
 import os
 from pymongo import MongoClient
 from datetime import datetime
-from datetime import datetime
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 
@@ -14,6 +13,7 @@ tags_collection = db["tags"]
 groups_collection = db["groups"]
 group_items_collection = db["group_items"]
 queue_history_collection = db["video_queue_history"]
+deleted_items_collection = db["deleted_items"]
 
 group_items_collection.create_index(
     [("group_id", 1), ("url", 1)],
@@ -244,6 +244,28 @@ def get_all_tags_with_usage():
 
     return tags
 
+def debug_tag_usage(tag_name):
+
+    print(f"\n--- Diagnóstico da tag: {tag_name} ---")
+
+    # Busca nos itens dos grupos.
+    results = list(group_items_collection.find(
+        {"tags": tag_name},
+        {
+            "_id": 1,
+            "group_id": 1,
+            "tags": 1,
+            "title": 1
+        }
+    ))
+
+    print(f"Documentos encontrados: {len(results)}")
+
+    for item in results:
+        print(item)
+
+    print("--------------------------------------\n")
+
 # =========================
 # GROUPS
 # =========================
@@ -473,6 +495,75 @@ def update_group_item(group_id, item_id, updates):
     )
 
 
+def move_group_item(source_group_id, item_id, destination_group_id):
+    """
+    Move um item de um grupo para outro,
+    preservando seu documento e identificador.
+    """
+
+    source_id = ObjectId(source_group_id)
+    destination_id = ObjectId(destination_group_id)
+    item_object_id = ObjectId(item_id)
+
+    if source_id == destination_id:
+        raise ValueError("O item já pertence a este grupo.")
+
+    # Verifica se o grupo de destino existe.
+    if not groups_collection.find_one({"_id": destination_id}):
+        raise ValueError("Grupo de destino não encontrado.")
+
+    # Verifica se o item pertence ao grupo de origem.
+    item = group_items_collection.find_one({
+        "_id": item_object_id,
+        "group_id": source_id
+    })
+
+    if not item:
+        raise ValueError("Item não encontrado no grupo de origem.")
+
+    now = datetime.now()
+
+    # Define a posição no grupo de destino.
+    next_index = get_next_group_item_index(destination_group_id)
+
+    try:
+        result = group_items_collection.update_one(
+            {
+                "_id": item_object_id,
+                "group_id": source_id
+            },
+            {
+                "$set": {
+                    "group_id": destination_id,
+                    "index": next_index,
+                    "updated_at": now
+                }
+            }
+        )
+
+    except DuplicateKeyError:
+        raise ValueError(
+            "Este conteúdo já existe no grupo de destino."
+        )
+
+    if result.matched_count == 0:
+        raise ValueError("Não foi possível localizar o item para movimentação.")
+
+    # Atualiza as datas dos dois grupos.
+    groups_collection.update_many(
+        {
+            "_id": {
+                "$in": [source_id, destination_id]
+            }
+        },
+        {
+            "$set": {
+                "updated_at": now
+            }
+        }
+    )
+
+
 def remove_group_item(group_id, item_id):
     """
     Remove um item do grupo, sem afetar outros registros.
@@ -491,6 +582,145 @@ def remove_group_item(group_id, item_id):
     groups_collection.update_one(
         {"_id": group_object_id},
         {"$set": {"updated_at": datetime.now()}}
+    )
+
+
+def delete_group_item_with_history(group_id, item_id):
+    """
+    Exclui um item de um grupo, registra a exclusão
+    e verifica se o conteúdo ainda existe na Home
+    ou em outros grupos.
+    """
+
+    group_object_id = ObjectId(group_id)
+    item_object_id = ObjectId(item_id)
+
+    # Busca o item antes da exclusão.
+    item = group_items_collection.find_one({
+        "_id": item_object_id,
+        "group_id": group_object_id
+    })
+
+    if not item:
+        raise ValueError("Item não encontrado neste grupo.")
+
+    # Recupera o nome do grupo.
+    group = groups_collection.find_one({
+        "_id": group_object_id
+    })
+
+    if not group:
+        raise ValueError("Grupo não encontrado.")
+
+    url = item.get("url")
+    media_id = item.get("media_id")
+
+    # Recupera a thumbnail global, caso não esteja no item.
+    video_data = (
+        videos_collection.find_one({"id": media_id})
+        if media_id else None
+    )
+
+    thumbnail_path = (
+        item.get("thumbnail_path")
+        or (video_data or {}).get("thumbnail_path")
+    )
+
+    now = datetime.now()
+
+    # Registro permanente da exclusão.
+    history_item = {
+        "url": url,
+        "title": item.get("title"),
+        "channel_name": (
+            item.get("uploader")
+            or (video_data or {}).get("uploader")
+        ),
+        "deleted_from": "group",
+        "group_name": group.get("name"),
+        "deleted_at": now
+    }
+
+    # Registra antes de excluir, para não perder o histórico.
+    history_result = deleted_items_collection.insert_one(
+        history_item
+    )
+
+    try:
+        result = group_items_collection.delete_one({
+            "_id": item_object_id,
+            "group_id": group_object_id
+        })
+
+        if result.deleted_count == 0:
+            raise ValueError(
+                "Não foi possível excluir o item."
+            )
+
+    except Exception:
+        # Se a exclusão falhar, remove o registro criado
+        # para não deixar um histórico de algo que não ocorreu.
+        deleted_items_collection.delete_one({
+            "_id": history_result.inserted_id
+        })
+        raise
+
+    # Atualiza a data de modificação do grupo.
+    groups_collection.update_one(
+        {"_id": group_object_id},
+        {"$set": {"updated_at": now}}
+    )
+
+    # Verifica referências em outros grupos.
+    group_conditions = []
+
+    if media_id:
+        group_conditions.append({"media_id": media_id})
+
+    if url:
+        group_conditions.append({"url": url})
+
+    other_group_item = None
+
+    if group_conditions:
+        other_group_item = group_items_collection.find_one({
+            "_id": {"$ne": item_object_id},
+            "$or": group_conditions
+        })
+
+    # Verifica referências na Home.
+    home_conditions = []
+
+    if media_id:
+        home_conditions.append({"content_id": media_id})
+
+    if url:
+        home_conditions.append({"url": url})
+
+    home_item = None
+
+    if home_conditions:
+        home_item = tabs_collection.find_one({
+            "$or": home_conditions
+        })
+
+    has_other_references = bool(
+        other_group_item or home_item
+    )
+
+    return {
+        "url": url,
+        "media_id": media_id,
+        "thumbnail_path": thumbnail_path,
+        "has_other_references": has_other_references,
+        "history_id": str(history_result.inserted_id)
+    }
+
+
+def update_deleted_item_thumb_status(history_id, thumb_removed):
+    return deleted_items_collection.update_one(
+        {"_id": ObjectId(history_id)},
+        {"$set": {"thumb_removed": thumb_removed}}
     )
 
 

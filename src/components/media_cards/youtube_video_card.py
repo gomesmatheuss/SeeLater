@@ -119,7 +119,9 @@ class YouTubeVideoCard(ft.Column):
         item: dict,
         page: ft.Page,
         tags=None,
-        on_mark_watched=None
+        on_mark_watched=None,
+        on_move_item=None,
+        on_delete_item=None
     ):
         super().__init__()
 
@@ -129,9 +131,57 @@ class YouTubeVideoCard(ft.Column):
         self.tags = tags or []
         
         self.on_mark_watched = on_mark_watched
+        self.on_move_item = on_move_item
+        self.on_delete_item = on_delete_item
 
         self.width = 280
         self.alignment = ft.MainAxisAlignment.START
+
+        menu_items = [
+            ft.PopupMenuItem(
+                text="Marcar Como Visto",
+                height=30,
+                on_click=self.mark_as_watched
+            )
+        ]
+
+        # Só oferece movimentação quando o card pertence a um grupo.
+        if self.on_move_item:
+            menu_items.append(
+                ft.PopupMenuItem(
+                    text="Mover Para Outro Grupo",
+                    height=30,
+                    on_click=self.move_to_another_group
+                )
+            )
+
+        menu_items.extend([
+            ft.PopupMenuItem(
+                text="Mover Para o Topo",
+                height=30,
+                on_click=self.action_not_available
+            ),
+            ft.PopupMenuItem(
+                text="Mover Para Último",
+                height=30,
+                on_click=self.action_not_available
+            ),
+            ft.PopupMenuItem(
+                text="Carregar Informações",
+                height=30,
+                on_click=self.action_not_available
+            ),
+            ft.PopupMenuItem(
+                text="Ocultar",
+                height=30,
+                on_click=self.action_not_available
+            ),
+            ft.PopupMenuItem(
+                text="Excluir",
+                height=30,
+                on_click=self.confirm_delete
+            )
+        ])
 
         self.controls = [
             # Thumbnail
@@ -222,43 +272,7 @@ class YouTubeVideoCard(ft.Column):
                                 padding=1,
                                 menu_padding=1,
                                 width=25,
-                                items=[
-                                    ft.PopupMenuItem(
-                                        text="Marcar Como Visto",
-                                        height=30,
-                                        on_click=self.mark_as_watched
-                                    ),
-
-                                    ft.PopupMenuItem(
-                                        text="Mover Para o Topo",
-                                        height=30,
-                                        on_click=self.action_not_available
-                                    ),
-
-                                    ft.PopupMenuItem(
-                                        text="Mover Para Último",
-                                        height=30,
-                                        on_click=self.action_not_available
-                                    ),
-
-                                    ft.PopupMenuItem(
-                                        text="Carregar Informações",
-                                        height=30,
-                                        on_click=self.action_not_available
-                                    ),
-
-                                    ft.PopupMenuItem(
-                                        text="Ocultar",
-                                        height=30,
-                                        on_click=self.action_not_available
-                                    ),
-
-                                    ft.PopupMenuItem(
-                                        text="Excluir",
-                                        height=30,
-                                        on_click=self.action_not_available
-                                    )
-                                ]
+                                items=menu_items
                             )
                         ]
                     )
@@ -358,6 +372,53 @@ class YouTubeVideoCard(ft.Column):
 
         else:
             self.action_not_available(e)
+
+    def move_to_another_group(self, e):
+
+        if self.on_move_item:
+            self.on_move_item(self.item)
+
+    def confirm_delete(self, e):
+
+        title = self.item.get(
+            "title",
+            "Título não disponível"
+        )
+
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Excluir item permanentemente?"),
+            content=ft.Text(
+                f'Você está prestes a excluir:\n\n'
+                f'"{title}"\n\n'
+                'Essa ação não poderá ser desfeita.'
+            ),
+            actions=[
+                ft.TextButton(
+                    "Cancelar",
+                    on_click=lambda e: self.page.close(dialog)
+                ),
+                ft.TextButton(
+                    "Excluir",
+                    style=ft.ButtonStyle(
+                        color=ft.Colors.RED_400
+                    ),
+                    on_click=lambda e: self.delete_item(dialog)
+                )
+            ],
+            actions_alignment=ft.MainAxisAlignment.END
+        )
+
+        self.page.open(dialog)
+
+    def delete_item(self, dialog):
+
+        self.page.close(dialog)
+
+        if self.on_delete_item:
+            self.on_delete_item(self.item)
+        else:
+            self.action_not_available(None)
 
     def action_not_available(self, e):
 

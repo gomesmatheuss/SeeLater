@@ -147,7 +147,9 @@ class GroupItemsPage(ft.Column):
             item=item,
             page=self.page,
             tags=self.service.get_item_tags(item),
-            on_mark_watched=self.confirm_mark_as_watched
+            on_mark_watched=self.confirm_mark_as_watched,
+            on_move_item=self.open_move_item_dialog,
+            on_delete_item=self.delete_item
         )
 
     # ==================================
@@ -340,7 +342,6 @@ class GroupItemsPage(ft.Column):
 
         self.page.open(dialog)
 
-
     def mark_item_as_watched(self, item, dialog):
 
         self.page.close(dialog)
@@ -362,6 +363,135 @@ class GroupItemsPage(ft.Column):
                     content=ft.Text(
                         "Não foi possível marcar o item como visto."
                     ),
+                    open=True
+                )
+            )
+
+    # ==================================
+    # EXCLUIR ITEM
+    # ==================================
+
+    def delete_item(self, item):
+
+        try:
+
+            result = self.service.delete_item(
+                group_id=str(self.group["_id"]),
+                item_id=str(item["_id"])
+            )
+
+            self.load_items(hard_refresh=True)
+
+            if result.get("thumbnail_deleted"):
+                message = "Item excluído e thumbnail removida do cache."
+            else:
+                message = "Item excluído permanentemente."
+
+            self.page.open(
+                ft.SnackBar(
+                    content=ft.Text(message),
+                    open=True
+                )
+            )
+
+        except Exception as e:
+
+            print(f"Erro ao excluir item do grupo: {e}")
+
+            self.page.open(
+                ft.SnackBar(
+                    content=ft.Text(
+                        "Não foi possível excluir o item."
+                    ),
+                    open=True
+                )
+            )
+
+    # ==================================
+    # MOVER ITEM DE GRUPO
+    # ==================================
+
+    def open_move_item_dialog(self, item):
+
+        groups = self.service.get_groups(hard_refresh=True)
+
+        # Remove o grupo atual da lista de destinos.
+        available_groups = [
+            group
+            for group in groups
+            if str(group["_id"]) != str(self.group["_id"])
+        ]
+
+        if not available_groups:
+            self.page.open(
+                ft.SnackBar(
+                    content=ft.Text(
+                        "Não existem outros grupos disponíveis."
+                    ),
+                    open=True
+                )
+            )
+            return
+
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Mover para outro grupo"),
+            content=ft.Container(
+                width=350,
+                height=300,
+                content=ft.Column(
+                    scroll=ft.ScrollMode.AUTO,
+                    controls=[
+                        ft.TextButton(
+                            text=group.get("name", "Grupo"),
+                            on_click=lambda e, g=group:
+                                self.move_item_to_group(item, g, dialog)
+                        )
+                        for group in available_groups
+                    ]
+                )
+            ),
+            actions=[
+                ft.TextButton(
+                    "Cancelar",
+                    on_click=lambda e: self.page.close(dialog)
+                )
+            ],
+            actions_alignment=ft.MainAxisAlignment.END
+        )
+
+        self.page.open(dialog)
+
+    def move_item_to_group(self, item, destination_group, dialog):
+
+        self.page.close(dialog)
+
+        try:
+
+            self.service.move_item(
+                source_group_id=str(self.group["_id"]),
+                item_id=str(item["_id"]),
+                destination_group_id=str(destination_group["_id"])
+            )
+
+            self.load_items(hard_refresh=True)
+
+            self.page.open(
+                ft.SnackBar(
+                    content=ft.Text(
+                        f'Item movido para "{destination_group["name"]}".'
+                    ),
+                    open=True
+                )
+            )
+
+        except Exception as e:
+
+            print(f"Erro ao mover item entre grupos: {e}")
+
+            self.page.open(
+                ft.SnackBar(
+                    content=ft.Text(str(e)),
                     open=True
                 )
             )
