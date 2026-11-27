@@ -406,7 +406,7 @@ def get_not_loaded_video_info(tab: dict):
         media_type=(
             MediaType.YOUTUBE_VIDEO
             if "youtube" in tab.get("url")
-            else MediaType.OTHER_SITE
+            else MediaType.WEBSITE
         ),
         active=True
     )
@@ -478,9 +478,10 @@ def save_from_url(tab: Tab):
 
 
 def load_card_info(tab: dict, VIDEOS):
-    if "youtube" in tab["url"]:
 
-        # usando isso enquanto não corrijo o banco
+    if "youtube.com/watch" in tab["url"]:
+
+        # Mantém o processamento atual do YouTube.
         tab["load_status"] = (
             LoadStatus.LOAD_FAILED
             if type(tab.get("load_status")) == int
@@ -506,24 +507,29 @@ def load_card_info(tab: dict, VIDEOS):
             if not video_data:
                 return None
 
-            video = Video.from_dict(
-                video_data
-            )
+            video = Video.from_dict(video_data)
 
-            # Garante que a thumbnail esteja disponível.
-            video = ensure_video_thumbnail(
-                video
-            )
-
-            # Garante o avatar do canal.
-            video = ensure_channel_thumbnail(
-                video
-            )
+            video = ensure_video_thumbnail(video)
+            video = ensure_channel_thumbnail(video)
 
             return video
 
-        return get_not_loaded_video_info(
-            tab
-        )
+        return get_not_loaded_video_info(tab)
 
-    return None
+    # Demais tipos de mídia.
+    return Video(
+        id=str(tab.get("content_id") or tab.get("url")),
+        url=tab.get("url", ""),
+        title=tab.get("title") or "Título não disponível",
+        uploader="",
+        view_count=0,
+        thumbnail_path=None,
+        upload_date=tab.get("create_at") or datetime.now(),
+        duration="",
+        channel_id=None,
+        channel_thumbnail_path=None,
+        last_update=tab.get("last_update") or datetime.now(),
+        load_status=LoadStatus(tab.get("load_status", LoadStatus.LOAD_FAILED)),
+        media_type=MediaType(tab.get("media_type", MediaType.WEBSITE.value)),
+        active=tab.get("active", True)
+    )

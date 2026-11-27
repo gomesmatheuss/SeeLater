@@ -189,7 +189,7 @@ class VideoQueueService:
 
         if not video_id:
             raise ValueError(
-                "Não foi possível identificar o ID do vídeo."
+                f"Não foi possível identificar o ID do vídeo. - {url}"
             )
 
         # Cada modalidade possui sua própria identificação.

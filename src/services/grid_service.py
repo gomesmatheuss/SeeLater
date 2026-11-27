@@ -205,6 +205,11 @@ class GridService:
 
         for video in videos:
 
+            media_type = getattr(video.media_type, "value", video.media_type)
+
+            if media_type != "youtube_video":
+                continue
+
             tab = self.tabs_by_url.get(video.url)
 
             if not tab:
