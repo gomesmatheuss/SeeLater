@@ -14,6 +14,7 @@ groups_collection = db["groups"]
 group_items_collection = db["group_items"]
 queue_history_collection = db["video_queue_history"]
 deleted_items_collection = db["deleted_items"]
+watched_items_collection = db["watched_items"]
 
 group_items_collection.create_index(
     [("group_id", 1), ("url", 1)],
@@ -844,6 +845,216 @@ def update_video_load_status(video_id, status, url=None):
                 "updated_at": now
             }
         }
+    )
+
+
+def mark_group_item_as_watched_with_history(group_id, item_id):
+    group_object_id = ObjectId(group_id)
+    item_object_id = ObjectId(item_id)
+
+    item = group_items_collection.find_one({
+        "_id": item_object_id,
+        "group_id": group_object_id
+    })
+
+    if not item:
+        raise ValueError("Item não encontrado neste grupo.")
+
+    group = groups_collection.find_one({
+        "_id": group_object_id
+    })
+
+    if not group:
+        raise ValueError("Grupo não encontrado.")
+
+    media_id = item.get("media_id")
+    url = item.get("url")
+
+    video_data = (
+        videos_collection.find_one({"id": media_id})
+        if media_id else None
+    )
+
+    thumbnail_path = (
+        item.get("thumbnail_path")
+        or (video_data or {}).get("thumbnail_path")
+    )
+
+    now = datetime.now()
+
+    history_item = {
+        "url": url,
+        "title": item.get("title") or (video_data or {}).get("title"),
+        "channel_name": (
+            item.get("uploader")
+            or (video_data or {}).get("uploader")
+        ),
+        "watched_from": "group",
+        "group_name": group.get("name"),
+        "watched_at": now
+    }
+
+    history_result = watched_items_collection.insert_one(history_item)
+
+    try:
+        result = group_items_collection.update_one(
+            {
+                "_id": item_object_id,
+                "group_id": group_object_id
+            },
+            {
+                "$set": {
+                    "load_status": "watched",
+                    "updated_at": now
+                }
+            }
+        )
+
+        if result.matched_count == 0:
+            raise ValueError("Não foi possível marcar o item como visto.")
+
+    except Exception:
+        watched_items_collection.delete_one({
+            "_id": history_result.inserted_id
+        })
+        raise
+
+    groups_collection.update_one(
+        {"_id": group_object_id},
+        {"$set": {"updated_at": now}}
+    )
+
+    conditions = []
+
+    if media_id:
+        conditions.append({"media_id": media_id})
+
+    if url:
+        conditions.append({"url": url})
+
+    other_group_item = None
+    home_item = None
+
+    if conditions:
+        other_group_item = group_items_collection.find_one({
+            "_id": {"$ne": item_object_id},
+            "load_status": {"$ne": "watched"},
+            "$or": conditions
+        })
+
+        home_item = tabs_collection.find_one({
+            "active": True,
+            "$or": [
+                {"content_id": media_id},
+                {"url": url}
+            ]
+        })
+
+    return {
+        "media_id": media_id,
+        "thumbnail_path": thumbnail_path,
+        "has_other_references": bool(other_group_item or home_item),
+        "history_id": str(history_result.inserted_id)
+    }
+
+
+def mark_home_item_as_watched_with_history(video_id, url=None):
+    conditions = [{"content_id": video_id}]
+
+    if url:
+        conditions.append({"url": url})
+
+    tab = tabs_collection.find_one({
+        "$or": conditions,
+        "active": True
+    })
+
+    if not tab:
+        raise ValueError("Item não encontrado na Home.")
+
+    video_data = videos_collection.find_one({"id": video_id}) or {}
+
+    thumbnail_path = video_data.get("thumbnail_path")
+
+    now = datetime.now()
+
+    history_item = {
+        "url": tab.get("url"),
+        "title": tab.get("title") or video_data.get("title"),
+        "channel_name": video_data.get("uploader"),
+        "watched_from": "home",
+        "group_name": None,
+        "watched_at": now
+    }
+
+    history_result = watched_items_collection.insert_one(history_item)
+
+    try:
+        result = tabs_collection.update_one(
+            {"_id": tab["_id"], "active": True},
+            {
+                "$set": {
+                    "active": False,
+                    "load_status": "watched",
+                    "last_update": now
+                }
+            }
+        )
+
+        if result.matched_count == 0:
+            raise ValueError("Não foi possível marcar o item como visto.")
+
+    except Exception:
+        watched_items_collection.delete_one({
+            "_id": history_result.inserted_id
+        })
+        raise
+
+    # Verifica outras referências ainda ativas.
+    group_conditions = [{"media_id": video_id}]
+
+    if tab.get("url"):
+        group_conditions.append({"url": tab["url"]})
+
+    other_group_item = group_items_collection.find_one({
+        "load_status": {"$ne": "watched"},
+        "$or": group_conditions
+    })
+
+    home_conditions = [{"content_id": video_id}]
+
+    if tab.get("url"):
+        home_conditions.append({"url": tab["url"]})
+
+    other_home_item = tabs_collection.find_one({
+        "_id": {"$ne": tab["_id"]},
+        "active": True,
+        "$or": home_conditions
+    })
+
+    return {
+        "media_id": video_id,
+        "thumbnail_path": thumbnail_path,
+        "has_other_references": bool(other_group_item or other_home_item),
+        "history_id": str(history_result.inserted_id)
+    }
+
+
+def update_watched_item_thumb_status(history_id, thumb_removed):
+    return watched_items_collection.update_one(
+        {"_id": ObjectId(history_id)},
+        {"$set": {"thumb_removed": thumb_removed}}
+    )
+
+
+def get_watched_items(watched_from=None):
+    query = {}
+
+    if watched_from:
+        query["watched_from"] = watched_from
+
+    return list(
+        watched_items_collection.find(query).sort("watched_at", -1)
     )
 
 # ==================================

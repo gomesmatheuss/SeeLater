@@ -10,7 +10,9 @@ from services.db_service import (
     update_group_item,
     move_group_item,
     delete_group_item_with_history,
-    update_deleted_item_thumb_status
+    update_deleted_item_thumb_status,
+    mark_group_item_as_watched_with_history,
+    update_watched_item_thumb_status
 )
 
 from services.video_service import (
@@ -364,18 +366,52 @@ class GroupService:
         self.tags_by_name.clear()
         self.tags_loaded = False
 
+    
     def mark_item_as_watched(self, group_id, item_id):
 
-        update_group_item(
+        result = mark_group_item_as_watched_with_history(
             group_id,
-            item_id,
-            {
-                "load_status": LoadStatus.WATCHED.value
-            }
+            item_id
         )
 
-        # Invalida somente o cache deste grupo.
+        thumbnail_deleted = False
+
+        if not result["has_other_references"]:
+            thumbnail_path = result.get("thumbnail_path")
+
+            if thumbnail_path:
+                try:
+                    cache_dir = os.path.abspath(CACHE_DIR)
+                    file_path = os.path.abspath(thumbnail_path)
+
+                    if (
+                        os.path.commonpath([cache_dir, file_path]) == cache_dir
+                        and file_path != cache_dir
+                        and os.path.isfile(file_path)
+                    ):
+                        os.remove(file_path)
+                        thumbnail_deleted = True
+
+                except (OSError, ValueError):
+                    pass
+
+            if thumbnail_deleted:
+                update_watched_item_thumb_status(
+                    result["history_id"],
+                    True
+                )
+
+            media_id = result.get("media_id")
+
+            if media_id:
+                self.checked_video_thumbnails.discard(media_id)
+
         self.items_cache.pop(str(group_id), None)
+
+        result["thumbnail_deleted"] = thumbnail_deleted
+
+        return result
+
 
     def move_item(self, source_group_id, item_id, destination_group_id):
         """

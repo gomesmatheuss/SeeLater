@@ -1,9 +1,15 @@
+import os
+
+from services.video_service import CACHE_DIR
+
 from services.video_service import load_card_info
 from services.db_service import (
     get_tabs_list,
     get_all_videos,
     get_all_tags,
-    set_watched
+    set_watched,
+    mark_home_item_as_watched_with_history,
+    update_watched_item_thumb_status
 )
 from models.enums.load_status import LoadStatus
 
@@ -143,15 +149,46 @@ class GridService:
         videos = self.get_valid_videos(search_term)
 
         return len(videos)
-
+    
     def mark_as_watched(self, video):
-        """
-        Marca o vídeo como visto no banco de dados.
-        """
 
-        set_watched(video["id"])
+        result = mark_home_item_as_watched_with_history(
+            video["id"],
+            video.get("url")
+        )
+
+        thumbnail_deleted = False
+
+        if not result["has_other_references"]:
+            thumbnail_path = result.get("thumbnail_path")
+
+            if thumbnail_path:
+                try:
+                    cache_dir = os.path.abspath(CACHE_DIR)
+                    file_path = os.path.abspath(thumbnail_path)
+
+                    if (
+                        os.path.commonpath([cache_dir, file_path]) == cache_dir
+                        and file_path != cache_dir
+                        and os.path.isfile(file_path)
+                    ):
+                        os.remove(file_path)
+                        thumbnail_deleted = True
+
+                except (OSError, ValueError):
+                    pass
+
+            if thumbnail_deleted:
+                update_watched_item_thumb_status(
+                    result["history_id"],
+                    True
+                )
 
         self.video_cache.clear()
+
+        result["thumbnail_deleted"] = thumbnail_deleted
+
+        return result
 
     def get_pending_tabs(self, videos):
         """
