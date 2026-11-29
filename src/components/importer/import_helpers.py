@@ -1,14 +1,10 @@
 from urllib.parse import urlparse, parse_qs
+from models.enums.media_type import MediaType
 
 
 MEDIA_TYPES = [
-    ("youtube_video", "YouTube Video"),
-    ("youtube_shorts", "YouTube Shorts"),
-    ("youtube_channel", "YouTube Channel"),
-    ("video", "Vídeo"),
-    ("image", "Imagem"),
-    ("article", "Artigo"),
-    ("website", "Website"),
+    (media_type.value, media_type.value.replace("_", " ").title())
+    for media_type in MediaType
 ]
 
 
@@ -25,6 +21,17 @@ def detect_media_type(url):
             "music.youtube.com",
             "youtu.be"
         }
+
+        twitter_domains = {
+            "x.com",
+            "www.x.com",
+            "twitter.com",
+            "www.twitter.com"
+        }
+
+        if hostname in twitter_domains:
+            if "/status/" in path:
+                return "twitter_tweet"
 
         if hostname in youtube_domains:
             if path.startswith("/shorts/"):
@@ -51,6 +58,34 @@ def detect_media_type(url):
 
 
 def extract_media_id(url, media_type):
+    if media_type == "twitter_tweet":
+        try:
+            parsed = urlparse(url)
+            hostname = parsed.netloc.lower().split(":")[0]
+
+            if hostname not in {
+                "x.com",
+                "www.x.com",
+                "twitter.com",
+                "www.twitter.com"
+            }:
+                return None
+
+            import re
+
+            match = re.search(
+                r"/status/(\d+)",
+                parsed.path
+            )
+
+            if match:
+                return f"twitter_{match.group(1)}"
+
+        except Exception:
+            pass
+
+        return None
+
     if media_type not in ("youtube_video", "youtube_shorts"):
         return None
 

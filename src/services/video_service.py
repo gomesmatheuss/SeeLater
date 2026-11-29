@@ -10,6 +10,7 @@ from models.video import Video
 from models.tab import Tab
 from models.enums.load_status import LoadStatus
 from models.enums.media_type import MediaType
+from models.media_data import MediaData
 from services.db_service import save_video, save_tab, get_video_by_id
 
 
@@ -477,11 +478,18 @@ def save_from_url(tab: Tab):
     )
 
 
-def load_card_info(tab: dict, VIDEOS):
 
+def load_card_info(tab: dict, VIDEOS, MEDIA_DATA=None):
+
+    media_type = getattr(
+        tab.get("media_type", MediaType.WEBSITE.value),
+        "value",
+        tab.get("media_type", MediaType.WEBSITE.value)
+    )
+
+    # YouTube
     if "youtube.com/watch" in tab["url"]:
 
-        # Mantém o processamento atual do YouTube.
         tab["load_status"] = (
             LoadStatus.LOAD_FAILED
             if type(tab.get("load_status")) == int
@@ -498,10 +506,7 @@ def load_card_info(tab: dict, VIDEOS):
             == LoadStatus.LOAD_SUCCESS
         ):
 
-            yt_id = get_yt_url_code(
-                tab.get("url")
-            )
-
+            yt_id = get_yt_url_code(tab.get("url"))
             video_data = VIDEOS.get(yt_id)
 
             if not video_data:
@@ -516,7 +521,31 @@ def load_card_info(tab: dict, VIDEOS):
 
         return get_not_loaded_video_info(tab)
 
-    # Demais tipos de mídia.
+    # Tweets
+    if media_type == MediaType.TWITTER_TWEET.value:
+
+        media_id = tab.get("content_id")
+
+        if not media_id or not MEDIA_DATA:
+            return None
+
+        media_data = MEDIA_DATA.get(media_id)
+
+        if not media_data:
+            return None
+
+        # Remove campos do MongoDB que não pertencem ao modelo.
+        fields = MediaData.__dataclass_fields__
+
+        media_data = {
+            key: value
+            for key, value in media_data.items()
+            if key in fields
+        }
+
+        return MediaData(**media_data)
+
+    # Demais tipos de mídia
     return Video(
         id=str(tab.get("content_id") or tab.get("url")),
         url=tab.get("url", ""),
@@ -529,7 +558,10 @@ def load_card_info(tab: dict, VIDEOS):
         channel_id=None,
         channel_thumbnail_path=None,
         last_update=tab.get("last_update") or datetime.now(),
-        load_status=LoadStatus(tab.get("load_status", LoadStatus.LOAD_FAILED)),
-        media_type=MediaType(tab.get("media_type", MediaType.WEBSITE.value)),
+        load_status=LoadStatus(
+            tab.get("load_status", LoadStatus.LOAD_FAILED)
+        ),
+        media_type=MediaType(media_type),
         active=tab.get("active", True)
     )
+

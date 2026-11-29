@@ -1,353 +1,97 @@
 
-import time
-import threading
-
-from types import SimpleNamespace
-
-import services.video_queue_service as queue_module
-from services.video_queue_service import VideoQueueService
+import json
+import re
+import urllib.request
+import urllib.error
 
 
-# ==========================================
-# CONFIGURAÇÃO DOS TESTES
-# ==========================================
-
-VIDEOS = {
-    "Vídeo A": "https://www.youtube.com/watch?v=aaaaaa00001",
-    "Vídeo B": "https://www.youtube.com/watch?v=aaaaaa00002",
-    "Vídeo C": "https://www.youtube.com/watch?v=aaaaaa00003",
-    "Vídeo D": "https://www.youtube.com/watch?v=aaaaaa00004",
-    "Vídeo E": "https://www.youtube.com/watch?v=aaaaaa00005",
-}
-
-started_events = {
-    name: threading.Event()
-    for name in VIDEOS
-}
-
-release_events = {
-    name: threading.Event()
-    for name in VIDEOS
-}
-
-started_videos = []
-completed_videos = []
-
-active_workers = 0
-max_active_workers = 0
-
-test_lock = threading.RLock()
+API_URL = "https://api.fxtwitter.com/2/status/{}"
 
 
-# ==========================================
-# PROCESSADOR SIMULADO
-# ==========================================
+def main():
 
-def fake_processor(item):
+    url = input("URL do tweet: ").strip()
 
-    global active_workers
-    global max_active_workers
-
-    title = item["title"]
-
-    with test_lock:
-
-        active_workers += 1
-
-        max_active_workers = max(
-            max_active_workers,
-            active_workers
-        )
-
-        started_videos.append(title)
-
-        print(f"Iniciando: {title}")
-
-        started_events[title].set()
-
-    # Simula um download em andamento.
-    released = release_events[title].wait(timeout=15)
-
-    with test_lock:
-        active_workers -= 1
-
-    if not released:
-        raise TimeoutError(
-            f"Timeout no processamento de {title}"
-        )
-
-    print(f"Finalizado: {title}")
-
-    return SimpleNamespace(
-        url=item["url"]
+    match = re.search(
+        r"(?:x\.com|twitter\.com)/[^/]+/status/(\d+)",
+        url
     )
 
+    if not match:
+        print("URL de tweet inválida.")
+        return
 
-# ==========================================
-# CALLBACK
-# ==========================================
+    tweet_id = match.group(1)
 
-def on_complete(video_id, video, error):
+    api_url = API_URL.format(tweet_id)
 
-    title = video_id
-
-    with test_lock:
-        completed_videos.append(
-            (video_id, error)
-        )
-
-    if error:
-        print(f"Callback com erro: {title}")
-
-    else:
-        print(f"Callback concluído: {title}")
-
-
-# ==========================================
-# AUXILIARES
-# ==========================================
-
-def wait_for_event(event, description, timeout=5):
-
-    if not event.wait(timeout):
-
-        raise AssertionError(
-            f"Tempo esgotado aguardando: {description}"
-        )
-
-
-def wait_for_condition(condition, description, timeout=5):
-
-    start = time.monotonic()
-
-    while time.monotonic() - start < timeout:
-
-        if condition():
-            return
-
-        time.sleep(0.05)
-
-    raise AssertionError(
-        f"Tempo esgotado aguardando: {description}"
+    request = urllib.request.Request(
+        api_url,
+        headers={
+            "User-Agent": "SeeLater/1.0"
+        }
     )
 
-
-def enqueue_video(queue, name):
-
-    queue.enqueue(
-        {
-            "url": VIDEOS[name],
-            "title": name
-        },
-        on_complete=on_complete
-    )
-
-
-# ==========================================
-# TESTE PRINCIPAL
-# ==========================================
-
-def run_tests():
-
-    global max_active_workers
-
-    # Impede qualquer alteração no MongoDB.
-    queue_module.update_video_load_status = (
-        lambda *args, **kwargs: None
-    )
-
-    queue = VideoQueueService(
-        max_workers=2,
-        processor=fake_processor
-    )
+    print("\nConsultando FxTwitter API...\n")
 
     try:
 
-        # ----------------------------------
-        # TESTE 1: FILA NORMAL
-        # ----------------------------------
+        with urllib.request.urlopen(
+            request,
+            timeout=30
+        ) as response:
 
-        print("\nTESTE 1: FILA NORMAL")
+            result = json.loads(
+                response.read().decode("utf-8")
+            )
 
-        for name in [
-            "Vídeo A",
-            "Vídeo B",
-            "Vídeo C",
-            "Vídeo D"
-        ]:
-            enqueue_video(queue, name)
+        print("Resposta recebida!\n")
 
-        wait_for_event(
-            started_events["Vídeo A"],
-            "início do Vídeo A"
+        print("=" * 60)
+        print("JSON COMPLETO")
+        print("=" * 60)
+
+        print(
+            json.dumps(
+                result,
+                indent=4,
+                ensure_ascii=False
+            )
         )
 
-        wait_for_event(
-            started_events["Vídeo B"],
-            "início do Vídeo B"
-        )
+        print("\n" + "=" * 60)
+        print("RESUMO")
+        print("=" * 60)
 
-        status = queue.get_status()
+        print("Código:", result.get("code"))
 
-        assert status["running"] == 2
-        assert status["waiting"] == 2
+        status = result.get("status") or {}
+        author = status.get("author") or {}
+        media = status.get("media") or {}
 
-        print("Dois downloads iniciados.")
-        print("Dois downloads aguardando.")
+        print("ID:", status.get("id"))
+        print("Texto:", status.get("text"))
+        print("Autor:", author.get("name"))
+        print("Username:", author.get("screen_name"))
+        print("Curtidas:", status.get("likes"))
+        print("Reposts:", status.get("reposts"))
+        print("Data:", status.get("created_at"))
 
-        # ----------------------------------
-        # TESTE 2: PAUSAR A FILA
-        # ----------------------------------
+        photos = media.get("photos") or []
+        videos = media.get("videos") or []
 
-        print("\nTESTE 2: PAUSAR A FILA")
+        print("Quantidade de fotos:", len(photos))
+        print("Quantidade de vídeos:", len(videos))
 
-        queue.pause()
+    except urllib.error.HTTPError as error:
 
-        assert queue.is_paused()
+        print("Erro HTTP:", error.code)
+        print(error.read().decode("utf-8", errors="replace"))
 
-        print("Fila pausada.")
+    except Exception as error:
 
-        # Finaliza somente o primeiro vídeo.
-        release_events["Vídeo A"].set()
-
-        wait_for_condition(
-            lambda: any(
-                error is None
-                for _, error in completed_videos
-            ),
-            "finalização do Vídeo A"
-        )
-
-        time.sleep(0.2)
-
-        assert "Vídeo C" not in started_videos
-        assert "Vídeo D" not in started_videos
-
-        status = queue.get_status()
-
-        assert status["paused"] is True
-        assert status["running"] == 1
-        assert status["waiting"] == 2
-
-        print("Fila permaneceu pausada.")
-        print("Nenhum novo download foi iniciado.")
-
-        # ----------------------------------
-        # TESTE 3: NOVOS ITENS DURANTE PAUSA
-        # ----------------------------------
-
-        print("\nTESTE 3: NOVOS ITENS DURANTE PAUSA")
-
-        enqueue_video(queue, "Vídeo E")
-
-        time.sleep(0.2)
-
-        assert "Vídeo E" not in started_videos
-
-        status = queue.get_status()
-
-        assert status["running"] == 1
-        assert status["waiting"] == 3
-        assert status["paused"] is True
-
-        print("Vídeo E adicionado à fila.")
-        print("Vídeo E permaneceu aguardando.")
-
-        # ----------------------------------
-        # TESTE 4: RETOMAR A FILA
-        # ----------------------------------
-
-        print("\nTESTE 4: RETOMAR A FILA")
-
-        queue.resume()
-
-        assert not queue.is_paused()
-
-        wait_for_event(
-            started_events["Vídeo C"],
-            "início do Vídeo C"
-        )
-
-        status = queue.get_status()
-
-        assert status["running"] == 2
-        assert status["waiting"] == 2
-
-        print("Fila retomada.")
-        print("Vídeo C iniciado.")
-
-        # Finaliza B: D deve iniciar.
-        release_events["Vídeo B"].set()
-
-        wait_for_event(
-            started_events["Vídeo D"],
-            "início do Vídeo D"
-        )
-
-        # Finaliza C: E deve iniciar.
-        release_events["Vídeo C"].set()
-
-        wait_for_event(
-            started_events["Vídeo E"],
-            "início do Vídeo E"
-        )
-
-        # Finaliza os últimos downloads.
-        release_events["Vídeo D"].set()
-        release_events["Vídeo E"].set()
-
-        wait_for_condition(
-            lambda: len(completed_videos) == 5,
-            "finalização de todos os vídeos"
-        )
-
-        # ----------------------------------
-        # VALIDAÇÕES FINAIS
-        # ----------------------------------
-
-        print("\nVALIDAÇÕES FINAIS")
-
-        assert len(started_videos) == 5
-        assert len(completed_videos) == 5
-
-        assert max_active_workers == 2
-
-        assert all(
-            error is None
-            for _, error in completed_videos
-        )
-
-        assert started_videos == [
-            "Vídeo A",
-            "Vídeo B",
-            "Vídeo C",
-            "Vídeo D",
-            "Vídeo E"
-        ]
-
-        status = queue.get_status()
-
-        assert status["total"] == 0
-        assert status["running"] == 0
-        assert status["waiting"] == 0
-
-        print("Ordem dos downloads:", started_videos)
-        print("Concorrência máxima:", max_active_workers)
-        print("Todos os callbacks executados.")
-
-        print("\nTODOS OS TESTES PASSARAM!")
-
-    finally:
-
-        # Libera qualquer worker que ainda esteja aguardando.
-        for event in release_events.values():
-            event.set()
-
-        queue.shutdown(wait=True)
+        print("Erro:", error)
 
 
 if __name__ == "__main__":
-    # run_tests()
-    from services.db_service import debug_tag_usage
-
-    debug_tag_usage("3D Print")
+    main()

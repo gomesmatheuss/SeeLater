@@ -15,6 +15,7 @@ group_items_collection = db["group_items"]
 queue_history_collection = db["video_queue_history"]
 deleted_items_collection = db["deleted_items"]
 watched_items_collection = db["watched_items"]
+media_data_collection = db["media_data"]
 
 group_items_collection.create_index(
     [("group_id", 1), ("url", 1)],
@@ -34,6 +35,22 @@ def save_video(video_dict):
         {"$set": video_dict},
         upsert=True
     )
+
+def save_media_data(media_dict):
+    media_data_collection.update_one(
+        {"id": media_dict["id"]},
+        {"$set": media_dict},
+        upsert=True
+    )
+
+def get_all_media_data():
+    return {
+        media["id"]: media
+        for media in media_data_collection.find()
+    }
+
+def get_media_data_by_id(media_id):
+    return media_data_collection.find_one({"id": media_id})
 
 def save_tab(tab):
     tab.index = get_last_index() + 10 if tab.index == 0 else tab.index

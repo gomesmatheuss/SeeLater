@@ -6,6 +6,7 @@ from services.video_service import load_card_info
 from services.db_service import (
     get_tabs_list,
     get_all_videos,
+    get_all_media_data,
     get_all_tags,
     set_watched,
     mark_home_item_as_watched_with_history,
@@ -19,6 +20,7 @@ class GridService:
     def __init__(self):
         self.all_tabs = []
         self.all_videos = {}
+        self.all_media_data = {}
         self.all_tags = []
 
         self.tabs_by_url = {}
@@ -35,6 +37,7 @@ class GridService:
         if hard_refresh or not self.all_tabs:
             self.all_tabs = get_tabs_list()
             self.all_videos = get_all_videos()
+            self.all_media_data = get_all_media_data()
             self.all_tags = get_all_tags()
 
             # Indexa os Tabs pela URL.
@@ -80,7 +83,8 @@ class GridService:
         for tab in tabs:
             video = load_card_info(
                 tab,
-                self.all_videos
+                self.all_videos,
+                self.all_media_data
             )
 
             if video:

@@ -11,6 +11,7 @@ from components.importer.import_helpers import (
     extract_media_id
 )
 from services.db_service import get_all_tags
+from services.tweet_service import get_tweet_info
 from services.import_service import (
     save_imported_group_item,
     save_imported_home_items,
@@ -386,6 +387,29 @@ class ImportItemsDialog(ft.AlertDialog):
         item["metadata_status"] = "loading"
         item.pop("metadata_error", None)
 
+        self.update_preview()
+
+        # ==================================
+        # TWEET
+        # ==================================
+
+        if item["media_type"] == "twitter_tweet":
+
+            self.metadata_requests[id(item)] = {
+                "media_type": "twitter_tweet"
+            }
+
+            self.page.run_thread(
+                self.load_tweet_metadata,
+                item
+            )
+
+            return
+
+        # ==================================
+        # YOUTUBE
+        # ==================================
+
         video_id = extract_media_id(
             item["url"],
             "youtube_video"
@@ -406,14 +430,11 @@ class ImportItemsDialog(ft.AlertDialog):
                     error
                 )
 
-        # Registra antes de enfileirar para evitar uma corrida
-        # caso a tarefa termine muito rapidamente.
         self.metadata_requests[id(item)] = {
+            "media_type": "youtube",
             "video_id": video_id,
             "callback": metadata_callback
         }
-
-        self.update_preview()
 
         try:
             self.video_queue.enqueue_priority(
@@ -435,18 +456,41 @@ class ImportItemsDialog(ft.AlertDialog):
 
             self.update_preview()
 
-    def on_metadata_loaded(self, item, video, error):
+    def load_tweet_metadata(self, item):
+
+        try:
+            media = get_tweet_info({
+                "url": item["url"]
+            })
+
+            if media is None:
+                raise Exception("Não foi possível carregar o tweet.")
+
+            error = None
+
+        except Exception as exception:
+            media = None
+            error = exception
+
+        if self.page and not self.dialog_closed:
+            self.page.run_thread(
+                self.on_metadata_loaded,
+                item,
+                media,
+                error
+            )
+
+    def on_metadata_loaded(self, item, media, error):
 
         self.metadata_requests.pop(id(item), None)
 
         if self.dialog_closed:
             return
 
-        # O item pode ter sido removido enquanto carregava.
         if not any(current is item for current in self.items):
             return
 
-        if error or video is None:
+        if error or media is None:
 
             item["metadata_status"] = "error"
             item["metadata_error"] = str(
@@ -460,16 +504,37 @@ class ImportItemsDialog(ft.AlertDialog):
 
         else:
 
-            item["title"] = video.title
-            item["thumbnail_path"] = video.thumbnail_path
-            item["uploader"] = video.uploader
-            item["view_count"] = video.view_count
-            item["upload_date"] = video.upload_date
-            item["duration"] = video.duration
-            item["channel_id"] = video.channel_id
-            item["channel_thumbnail_path"] = (
-                video.channel_thumbnail_path
-            )
+            if item["media_type"] == "twitter_tweet":
+
+                item["media_id"] = media.id
+                item["title"] = media.title or item["title"]
+                item["description"] = media.description
+                item["thumbnail_path"] = media.thumbnail_path
+
+                item["uploader"] = media.uploader
+                item["uploader_username"] = media.uploader_username
+                item["uploader_image_path"] = media.uploader_image_path
+
+                item["view_count"] = media.view_count
+                item["like_count"] = media.like_count
+                item["repost_count"] = media.repost_count
+
+                item["upload_date"] = media.upload_date
+                item["last_update"] = media.last_update
+                item["media_files"] = media.media_files
+
+            else:
+
+                item["title"] = media.title
+                item["thumbnail_path"] = media.thumbnail_path
+                item["uploader"] = media.uploader
+                item["view_count"] = media.view_count
+                item["upload_date"] = media.upload_date
+                item["duration"] = media.duration
+                item["channel_id"] = media.channel_id
+                item["channel_thumbnail_path"] = (
+                    media.channel_thumbnail_path
+                )
 
             item["metadata_status"] = "loaded"
             item.pop("metadata_error", None)
@@ -483,10 +548,12 @@ class ImportItemsDialog(ft.AlertDialog):
         if not request:
             return
 
-        self.video_queue.remove_priority_callback(
-            request["video_id"],
-            request["callback"]
-        )
+        if request["media_type"] == "youtube":
+
+            self.video_queue.remove_priority_callback(
+                request["video_id"],
+                request["callback"]
+            )
 
 
     # ---------------------------------------------------------
@@ -636,16 +703,32 @@ class ImportItemsDialog(ft.AlertDialog):
 
                 if metadata_loaded:
 
-                    item_data.update({
-                        "uploader": item.get("uploader"),
-                        "view_count": item.get("view_count"),
-                        "upload_date": item.get("upload_date"),
-                        "duration": item.get("duration"),
-                        "channel_id": item.get("channel_id"),
-                        "channel_thumbnail_path": item.get(
-                            "channel_thumbnail_path"
-                        )
-                    })
+                    if item["media_type"] == "twitter_tweet":
+
+                        item_data.update({
+                            "description": item.get("description"),
+                            "uploader": item.get("uploader"),
+                            "uploader_username": item.get("uploader_username"),
+                            "uploader_image_path": item.get("uploader_image_path"),
+                            "view_count": item.get("view_count"),
+                            "like_count": item.get("like_count"),
+                            "repost_count": item.get("repost_count"),
+                            "upload_date": item.get("upload_date"),
+                            "media_files": item.get("media_files", [])
+                        })
+
+                    else:
+
+                        item_data.update({
+                            "uploader": item.get("uploader"),
+                            "view_count": item.get("view_count"),
+                            "upload_date": item.get("upload_date"),
+                            "duration": item.get("duration"),
+                            "channel_id": item.get("channel_id"),
+                            "channel_thumbnail_path": item.get(
+                                "channel_thumbnail_path"
+                            )
+                        })
 
                 try:
                     save_imported_group_item(
@@ -902,10 +985,12 @@ class ImportItemsDialog(ft.AlertDialog):
 
         for request in requests:
 
-            self.video_queue.remove_priority_callback(
-                request["video_id"],
-                request["callback"]
-            )
+            if request["media_type"] == "youtube":
+
+                self.video_queue.remove_priority_callback(
+                    request["video_id"],
+                    request["callback"]
+                )
 
     def _finish_close(self):
 

@@ -1,5 +1,6 @@
 
 import flet as ft
+
 from services.utils import format_timestamp, format_view_count
 
 
@@ -14,9 +15,9 @@ class TweetCardTexts(ft.Column):
         self.spacing = 0
         self.expand = 1
 
-        tweet_text = item.get("tweet_text") or "Descrição não disponível"
-        author_name = item.get("author_name") or "Usuário do X"
-        author_username = item.get("author_username") or ""
+        tweet_text = item.get("description") or "Descrição não disponível"
+        author_name = item.get("uploader") or "Usuário do X"
+        author_username = item.get("uploader_username") or ""
 
         if author_username and not author_username.startswith("@"):
             author_username = f"@{author_username}"
@@ -113,7 +114,7 @@ class TweetCardTexts(ft.Column):
 
         like_count = self.item.get("like_count")
         repost_count = self.item.get("repost_count")
-        tweet_date = self.item.get("tweet_date")
+        tweet_date = self.item.get("upload_date")
 
         if like_count is not None:
             information.append(
@@ -169,8 +170,38 @@ class TweetCard(ft.Column):
         self.width = 280
         self.alignment = ft.MainAxisAlignment.START
 
-        media_images = item.get("media_images") or []
-        image_count = len(media_images)
+        
+        # Mídias do tweet.
+        media_files = item.get("media_files") or []
+
+        photo_count = sum(
+            1 for media in media_files
+            if media.get("type") == "photo"
+        )
+
+        video_count = sum(
+            1 for media in media_files
+            if media.get("type") in ("video", "animated_gif")
+        )
+
+        # Texto da quantidade de mídias.
+        if photo_count and video_count:
+            media_label = f"{photo_count + video_count} itens"
+
+        elif photo_count == 1:
+            media_label = "1 foto"
+
+        elif photo_count > 1:
+            media_label = f"{photo_count} fotos"
+
+        elif video_count == 1:
+            media_label = "1 vídeo"
+
+        elif video_count > 1:
+            media_label = f"{video_count} vídeos"
+
+        else:
+            media_label = None
 
         thumbnail_controls = [
             (
@@ -194,6 +225,51 @@ class TweetCard(ft.Column):
                 )
             )
         ]
+
+        # Quantidade de mídias - canto inferior direito.
+        if media_label:
+            thumbnail_controls.append(
+                ft.Container(
+                    right=6,
+                    bottom=6,
+                    bgcolor=ft.Colors.BLACK,
+                    opacity=0.85,
+                    padding=ft.padding.symmetric(
+                        horizontal=6,
+                        vertical=3
+                    ),
+                    border_radius=ft.border_radius.all(4),
+                    content=ft.Text(
+                        value=media_label,
+                        size=11,
+                        color=ft.Colors.WHITE,
+                        weight=ft.FontWeight.BOLD
+                    )
+                )
+            )
+
+        # Identificação do tipo de conteúdo - canto inferior esquerdo.
+        thumbnail_controls.append(
+            ft.Container(
+                left=6,
+                bottom=6,
+                bgcolor=ft.Colors.BLACK,
+                opacity=0.85,
+                padding=ft.padding.symmetric(
+                    horizontal=6,
+                    vertical=3
+                ),
+                border_radius=ft.border_radius.all(4),
+                content=ft.Text(
+                    value="Tweet",
+                    size=11,
+                    color=ft.Colors.WHITE,
+                    weight=ft.FontWeight.BOLD
+                )
+            )
+        )
+
+        image_count = len(media_files)
 
         # Quantidade de fotos: aparece somente quando houver mais de uma.
         if image_count > 1:
@@ -244,12 +320,12 @@ class TweetCard(ft.Column):
                         clip_behavior=ft.ClipBehavior.HARD_EDGE,
                         content=(
                             ft.Image(
-                                src=item["author_profile_image_path"],
+                                src=item["uploader_image_path"],
                                 width=40,
                                 height=40,
                                 fit=ft.ImageFit.COVER
                             )
-                            if item.get("author_profile_image_path")
+                            if item.get("uploader_image_path")
                             else ft.Container(
                                 width=40,
                                 height=40,
