@@ -15,8 +15,9 @@ class TweetCardTexts(ft.Column):
         self.spacing = 0
         self.expand = 1
 
-        tweet_text = item.get("description") or "Descrição não disponível"
-        author_name = item.get("uploader") or "Usuário do X"
+        # tweet_text = item.get("description") or "Descrição não disponível"
+        tweet_text = item.get("description") or self.item.get("url") or "Link não disponível"
+        author_name = item.get("uploader") or "Usuário do Twitter"
         author_username = item.get("uploader_username") or ""
 
         if author_username and not author_username.startswith("@"):
@@ -158,14 +159,17 @@ class TweetCard(ft.Column):
         self,
         item: dict,
         page: ft.Page,
-        tags=None
+        tags=None,
+        on_delete_item=None,
+        on_load_info=None
     ):
         super().__init__()
 
         self.item = item
         self.page = page
-
         self.tags = tags or []
+        self.on_delete_item = on_delete_item
+        self.on_load_info = on_load_info
 
         self.width = 280
         self.alignment = ft.MainAxisAlignment.START
@@ -209,7 +213,7 @@ class TweetCard(ft.Column):
                     src=item["thumbnail_path"],
                     width=280,
                     height=157.5,
-                    fit=ft.ImageFit.COVER
+                    fit=ft.ImageFit.CONTAIN
                 )
                 if item.get("thumbnail_path")
                 else ft.Container(
@@ -352,37 +356,42 @@ class TweetCard(ft.Column):
                                     ft.PopupMenuItem(
                                         text="Marcar Como Visto",
                                         height=30,
-                                        on_click=self.action_not_available
+                                        on_click=self.action_not_available,
+                                        disabled=True
                                     ),
 
                                     ft.PopupMenuItem(
                                         text="Mover Para o Topo",
                                         height=30,
-                                        on_click=self.action_not_available
+                                        on_click=self.action_not_available,
+                                        disabled=True
                                     ),
 
                                     ft.PopupMenuItem(
                                         text="Mover Para Último",
                                         height=30,
-                                        on_click=self.action_not_available
+                                        on_click=self.action_not_available,
+                                        disabled=True
+                                        
                                     ),
 
                                     ft.PopupMenuItem(
                                         text="Carregar Informações",
                                         height=30,
-                                        on_click=self.action_not_available
+                                        on_click=self.load_info
                                     ),
 
                                     ft.PopupMenuItem(
                                         text="Ocultar",
                                         height=30,
-                                        on_click=self.action_not_available
+                                        on_click=self.action_not_available,
+                                        disabled=True
                                     ),
 
                                     ft.PopupMenuItem(
                                         text="Excluir",
                                         height=30,
-                                        on_click=self.action_not_available
+                                        on_click=self.confirm_delete
                                     )
                                 ]
                             )
@@ -477,6 +486,45 @@ class TweetCard(ft.Column):
             delta=160,
             duration=200
         )
+
+    def confirm_delete(self, e):
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Excluir tweet permanentemente?"),
+            content=ft.Text(
+                self.item.get("description")
+                or self.item.get("title")
+                or "Tweet sem descrição"
+            ),
+            actions=[
+                ft.TextButton(
+                    "Cancelar",
+                    on_click=lambda e: self.page.close(dialog),
+                ),
+                ft.TextButton(
+                    "Excluir",
+                    on_click=lambda e: self.delete_item(dialog),
+                ),
+            ],
+        )
+
+        self.page.open(dialog)
+
+
+    def delete_item(self, dialog):
+        self.page.close(dialog)
+
+        if self.on_delete_item:
+            self.on_delete_item(self.item)
+        else:
+            self.action_not_available(None)
+
+    def load_info(self, e):
+
+        if self.on_load_info:
+            self.on_load_info(self.item)
+        else:
+            self.action_not_available(None)
 
     def action_not_available(self, e):
 

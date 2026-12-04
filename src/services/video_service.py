@@ -12,6 +12,7 @@ from models.enums.load_status import LoadStatus
 from models.enums.media_type import MediaType
 from models.media_data import MediaData
 from services.db_service import save_video, save_tab, get_video_by_id
+from components.importer.import_helpers import extract_media_id
 
 
 CACHE_DIR = "./storage/data/videos_thumb"
@@ -521,29 +522,57 @@ def load_card_info(tab: dict, VIDEOS, MEDIA_DATA=None):
 
         return get_not_loaded_video_info(tab)
 
+    
     # Tweets
     if media_type == MediaType.TWITTER_TWEET.value:
 
-        media_id = tab.get("content_id")
+        media_id = (
+            tab.get("content_id")
+            or extract_media_id(
+                tab.get("url", ""),
+                media_type
+            )
+        )
 
-        if not media_id or not MEDIA_DATA:
-            return None
+        # Tenta carregar os metadados existentes.
+        media_data = (
+            MEDIA_DATA.get(media_id)
+            if media_id and MEDIA_DATA
+            else None
+        )
 
-        media_data = MEDIA_DATA.get(media_id)
+        if media_data:
 
-        if not media_data:
-            return None
+            # Remove campos do MongoDB que não pertencem ao modelo.
+            fields = MediaData.__dataclass_fields__
 
-        # Remove campos do MongoDB que não pertencem ao modelo.
-        fields = MediaData.__dataclass_fields__
+            media_data = {
+                key: value
+                for key, value in media_data.items()
+                if key in fields
+            }
 
-        media_data = {
-            key: value
-            for key, value in media_data.items()
-            if key in fields
-        }
+            return MediaData(**media_data)
 
-        return MediaData(**media_data)
+        # Tweet ainda sem metadados: cria um objeto provisório.
+        return MediaData(
+            id=str(media_id or tab.get("url")),
+            url=tab.get("url", ""),
+            media_type=media_type,
+            title=tab.get("title"),
+            description=None,
+            thumbnail_path=None,
+            uploader=None,
+            uploader_username=None,
+            uploader_image_path=None,
+            view_count=None,
+            like_count=None,
+            repost_count=None,
+            upload_date=None,
+            last_update=tab.get("last_update"),
+            media_files=[],
+            active=tab.get("active", True)
+        )
 
     # Demais tipos de mídia
     return Video(

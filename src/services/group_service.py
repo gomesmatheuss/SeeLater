@@ -7,6 +7,7 @@ from services.db_service import (
     get_group_items,
     get_all_tags,
     get_all_videos,
+    get_all_media_data,
     update_group_item,
     move_group_item,
     delete_group_item_with_history,
@@ -30,6 +31,7 @@ class GroupService:
         self.groups_cache = None
         self.items_cache = {}
         self.videos_cache = None
+        self.media_data_cache = None
 
         self.tags_by_name = {}
         self.tags_loaded = False
@@ -82,6 +84,16 @@ class GroupService:
 
         return self.videos_cache
 
+    def load_media_data(self, hard_refresh=False):
+        """
+        Carrega os metadados compartilhados das outras mídias.
+        """
+
+        if self.media_data_cache is None or hard_refresh:
+            self.media_data_cache = get_all_media_data()
+
+        return self.media_data_cache
+
     # --------------------------------------------------
     # ITENS DOS GRUPOS
     # --------------------------------------------------
@@ -113,14 +125,26 @@ class GroupService:
                 hard_refresh=hard_refresh
             )
 
+            media_data = self.load_media_data(
+                hard_refresh=hard_refresh
+            )
+
             enriched_items = []
 
             for item in items:
 
                 media_id = item.get("media_id")
-                video_data = videos.get(media_id, {})
 
-                enriched_item = {**video_data, **item}
+                video_data = videos.get(media_id, {})
+                media_info = media_data.get(media_id, {})
+
+                # Combina os metadados globais com os dados independentes
+                # do item no grupo. Os dados do grupo têm prioridade.
+                enriched_item = {
+                    **media_info,
+                    **video_data,
+                    **item
+                }
 
                 # Não exibe itens já marcados como assistidos.
                 if enriched_item.get("load_status") == "watched":
@@ -131,18 +155,27 @@ class GroupService:
                 fields_to_inherit = [
                     "thumbnail_path",
                     "title",
+                    "description",
                     "uploader",
+                    "uploader_username",
+                    "uploader_image_path",
                     "view_count",
+                    "like_count",
+                    "repost_count",
                     "upload_date",
                     "duration",
                     "channel_id",
-                    "channel_thumbnail_path"
+                    "channel_thumbnail_path",
+                    "media_files"
                 ]
 
                 for field in fields_to_inherit:
 
                     if not enriched_item.get(field):
-                        enriched_item[field] = video_data.get(field)
+                        enriched_item[field] = (
+                            video_data.get(field)
+                            or media_info.get(field)
+                        )
 
                 enriched_items.append(enriched_item)
 
@@ -303,7 +336,7 @@ class GroupService:
     def delete_item(self, group_id, item_id):
         """
         Exclui permanentemente um item do grupo,
-        registra a exclusão e remove a thumbnail
+        registra a exclusão e remove os arquivos locais
         caso não existam outras referências ao conteúdo.
         """
 
@@ -313,23 +346,52 @@ class GroupService:
         )
 
         thumbnail_deleted = False
+        media_deleted = False
+
         media_id = result.get("media_id")
 
         if not result.get("has_other_references"):
+
+            # Diretórios autorizados para limpeza.
+            allowed_dirs = [
+                os.path.abspath(CACHE_DIR),
+                os.path.abspath("./storage/data/tweets")
+            ]
+
+            file_paths = []
+
             thumbnail_path = result.get("thumbnail_path")
 
             if thumbnail_path:
-                try:
-                    cache_dir = os.path.abspath(CACHE_DIR)
-                    file_path = os.path.abspath(thumbnail_path)
+                file_paths.append(thumbnail_path)
 
-                    if (
-                        os.path.commonpath([cache_dir, file_path]) == cache_dir
-                        and file_path != cache_dir
-                        and os.path.isfile(file_path)
-                    ):
-                        os.remove(file_path)
+            file_paths.extend(
+                result.get("media_paths") or []
+            )
+
+            for path in set(file_paths):
+
+                try:
+                    file_path = os.path.abspath(path)
+
+                    if not os.path.isfile(file_path):
+                        continue
+
+                    allowed = any(
+                        os.path.commonpath([directory, file_path]) == directory
+                        and file_path != directory
+                        for directory in allowed_dirs
+                    )
+
+                    if not allowed:
+                        continue
+
+                    os.remove(file_path)
+
+                    if path == thumbnail_path:
                         thumbnail_deleted = True
+                    else:
+                        media_deleted = True
 
                 except (OSError, ValueError):
                     pass
@@ -346,10 +408,10 @@ class GroupService:
         # Invalida o cache do grupo afetado.
         self.items_cache.pop(str(group_id), None)
 
-        # Atualiza a lista de grupos na próxima consulta.
         self.groups_cache = None
 
         result["thumbnail_deleted"] = thumbnail_deleted
+        result["media_deleted"] = media_deleted
 
         return result
 
@@ -362,6 +424,7 @@ class GroupService:
         self.groups_cache = None
         self.items_cache.clear()
         self.videos_cache = None
+        self.media_data_cache = None
 
         self.tags_by_name.clear()
         self.tags_loaded = False

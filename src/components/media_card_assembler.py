@@ -12,7 +12,8 @@ class MediaCardAssembler:
         tags=None,
         on_mark_watched=None,
         on_move_item=None,
-        on_delete_item=None
+        on_delete_item=None,
+        on_load_info=None
     ):
 
         if isinstance(item, dict):
@@ -44,6 +45,15 @@ class MediaCardAssembler:
                 on_mark_watched=on_mark_watched,
                 on_move_item=on_move_item,
                 on_delete_item=on_delete_item
+            )
+
+        if card_class == TweetCard:
+            return card_class(
+                item=item_data,
+                page=page,
+                tags=tags,
+                on_delete_item=on_delete_item,
+                on_load_info=on_load_info
             )
 
         return card_class(

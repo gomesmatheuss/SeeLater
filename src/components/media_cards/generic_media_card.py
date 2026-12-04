@@ -1,4 +1,3 @@
-
 import flet as ft
 
 
@@ -153,37 +152,43 @@ class GenericMediaCard(ft.Column):
                                     ft.PopupMenuItem(
                                         text="Marcar Como Visto",
                                         height=30,
-                                        on_click=self.action_not_available
+                                        on_click=self.action_not_available,
+                                        disabled=True
                                     ),
                     
                                     ft.PopupMenuItem(
                                         text="Mover Para o Topo",
                                         height=30,
-                                        on_click=self.action_not_available
+                                        on_click=self.action_not_available,
+                                        disabled=True
                                     ),
                     
                                     ft.PopupMenuItem(
                                         text="Mover Para Último",
                                         height=30,
-                                        on_click=self.action_not_available
+                                        on_click=self.action_not_available,
+                                        disabled=True
                                     ),
                     
                                     ft.PopupMenuItem(
                                         text="Carregar Informações",
                                         height=30,
-                                        on_click=self.action_not_available
+                                        on_click=self.action_not_available,
+                                        disabled=True
                                     ),
                     
                                     ft.PopupMenuItem(
                                         text="Ocultar",
                                         height=30,
-                                        on_click=self.action_not_available
+                                        on_click=self.action_not_available,
+                                        disabled=True
                                     ),
                     
                                     ft.PopupMenuItem(
                                         text="Excluir",
                                         height=30,
-                                        on_click=self.action_not_available
+                                        on_click=self.action_not_available,
+                                        disabled=True
                                     )
                                 ]
                             )

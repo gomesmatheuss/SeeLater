@@ -6,8 +6,10 @@ import shutil
 import urllib.request
 import urllib.error
 
+from dataclasses import asdict
 from datetime import datetime
 from models.media_data import MediaData
+from services.db_service import save_media_data
 
 
 TWEET_CACHE_DIR = "./storage/data/tweets"
@@ -243,4 +245,43 @@ def get_tweet_info(tab):
 
     except Exception as error:
         print(f"Erro ao carregar tweet: {error}")
+        return None
+
+def load_and_save_tweet_info(item):
+    """
+    Carrega as informações de um tweet pelo FxTwitter
+    e salva o resultado na coleção media_data.
+
+    Retorna os dados atualizados ou None em caso de falha.
+    """
+
+    url = item.get("url")
+
+    if not url:
+        print("Não foi possível carregar o tweet: URL não encontrada.")
+        return None
+
+    try:
+        # Reaproveita a função existente de consulta ao FxTwitter.
+        media = get_tweet_info({
+            "url": url
+        })
+
+        if media is None:
+            return None
+
+        # Converte MediaData para dicionário.
+        media_dict = asdict(media)
+
+        # Salva ou atualiza o registro no MongoDB.
+        save_media_data(media_dict)
+
+        print(
+            f"Informações do tweet carregadas: {media_dict['id']}"
+        )
+
+        return media_dict
+
+    except Exception as e:
+        print(f"Erro ao carregar informações do tweet: {e}")
         return None

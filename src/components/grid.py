@@ -1,11 +1,14 @@
-
 import flet as ft
+import threading
+
+from dataclasses import asdict
 
 from components.media_collection import MediaCollection
 from components.media_card_assembler import MediaCardAssembler
 
 from services.grid_service import GridService
 from services.video_queue_service import get_video_queue
+from services.tweet_service import load_and_save_tweet_info
 
 
 class Grid(ft.Column):
@@ -52,7 +55,8 @@ class Grid(ft.Column):
             item=video,
             page=self.app_page,
             tags=self.service.get_video_tags(video),
-            on_mark_watched=self.confirm_mark_as_watched
+            on_mark_watched=self.confirm_mark_as_watched,
+            on_load_info=self.load_tweet_info
         )
 
     # ==================================
@@ -222,6 +226,68 @@ class Grid(ft.Column):
                     ft.Text(
                         "Não foi possível marcar o vídeo como visto."
                     ),
+                    open=True
+                )
+            )
+
+    # ==================================
+    # CARREGAMENTO DE INFORMAÇÕES DO TWEET
+    # ==================================
+
+    def load_tweet_info(self, item):
+
+        if not isinstance(item, dict):
+            item = asdict(item)
+
+        thread = threading.Thread(
+            target=self.load_tweet_info_worker,
+            args=(item,),
+            daemon=True
+        )
+
+        thread.start()
+
+        self.app_page.open(
+            ft.SnackBar(
+                ft.Text("Carregando informações do tweet..."),
+                open=True
+            )
+        )
+
+
+    def load_tweet_info_worker(self, item):
+
+        result = load_and_save_tweet_info(item)
+
+        try:
+            self.app_page.run_task(
+                self.refresh_after_tweet_load,
+                result is not None
+            )
+
+        except Exception as e:
+            print(f"Erro ao agendar atualização do tweet: {e}")
+
+
+    async def refresh_after_tweet_load(self, success):
+
+        if success:
+            self.update_cards(
+                change_page=True,
+                hard_refresh=True
+            )
+
+            self.app_page.open(
+                ft.SnackBar(
+                    ft.Text("Informações do tweet atualizadas."),
+                    open=True
+                )
+            )
+
+        else:
+            self.app_page.open(
+                ft.SnackBar(
+                    ft.Text("Não foi possível carregar as informações do tweet."),
                     open=True
                 )
             )

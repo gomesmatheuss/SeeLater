@@ -613,7 +613,6 @@ def delete_group_item_with_history(group_id, item_id):
     group_object_id = ObjectId(group_id)
     item_object_id = ObjectId(item_id)
 
-    # Busca o item antes da exclusão.
     item = group_items_collection.find_one({
         "_id": item_object_id,
         "group_id": group_object_id
@@ -622,7 +621,6 @@ def delete_group_item_with_history(group_id, item_id):
     if not item:
         raise ValueError("Item não encontrado neste grupo.")
 
-    # Recupera o nome do grupo.
     group = groups_collection.find_one({
         "_id": group_object_id
     })
@@ -632,34 +630,44 @@ def delete_group_item_with_history(group_id, item_id):
 
     url = item.get("url")
     media_id = item.get("media_id")
+    media_type = item.get("media_type")
 
-    # Recupera a thumbnail global, caso não esteja no item.
-    video_data = (
-        videos_collection.find_one({"id": media_id})
-        if media_id else None
-    )
+    # Recupera os metadados conforme o tipo de mídia.
+    if media_type == "twitter_tweet":
+        media_data = (
+            media_data_collection.find_one({"id": media_id})
+            if media_id else None
+        )
+    else:
+        media_data = (
+            videos_collection.find_one({"id": media_id})
+            if media_id else None
+        )
 
     thumbnail_path = (
         item.get("thumbnail_path")
-        or (video_data or {}).get("thumbnail_path")
+        or (media_data or {}).get("thumbnail_path")
     )
 
     now = datetime.now()
 
-    # Registro permanente da exclusão.
     history_item = {
         "url": url,
-        "title": item.get("title"),
+        "title": (
+            item.get("title")
+            or item.get("description")
+            or (media_data or {}).get("title")
+            or (media_data or {}).get("description")
+        ),
         "channel_name": (
             item.get("uploader")
-            or (video_data or {}).get("uploader")
+            or (media_data or {}).get("uploader")
         ),
         "deleted_from": "group",
         "group_name": group.get("name"),
         "deleted_at": now
     }
 
-    # Registra antes de excluir, para não perder o histórico.
     history_result = deleted_items_collection.insert_one(
         history_item
     )
@@ -676,14 +684,11 @@ def delete_group_item_with_history(group_id, item_id):
             )
 
     except Exception:
-        # Se a exclusão falhar, remove o registro criado
-        # para não deixar um histórico de algo que não ocorreu.
         deleted_items_collection.delete_one({
             "_id": history_result.inserted_id
         })
         raise
 
-    # Atualiza a data de modificação do grupo.
     groups_collection.update_one(
         {"_id": group_object_id},
         {"$set": {"updated_at": now}}
@@ -726,10 +731,22 @@ def delete_group_item_with_history(group_id, item_id):
         other_group_item or home_item
     )
 
+    # Arquivos locais adicionais dos tweets.
+    media_paths = []
+
+    if media_type == "twitter_tweet" and media_data:
+        for media_file in media_data.get("media_files") or []:
+            local_path = media_file.get("local_path")
+
+            if local_path:
+                media_paths.append(local_path)
+
     return {
         "url": url,
         "media_id": media_id,
+        "media_type": media_type,
         "thumbnail_path": thumbnail_path,
+        "media_paths": media_paths,
         "has_other_references": has_other_references,
         "history_id": str(history_result.inserted_id)
     }
