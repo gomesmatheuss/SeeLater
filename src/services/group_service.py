@@ -1,4 +1,3 @@
-
 import os
 
 from services.db_service import (
@@ -259,7 +258,10 @@ class GroupService:
         for item in items:
 
             # Por enquanto, a fila processa vídeos do YouTube.
-            if item.get("media_type") != "youtube_video":
+            if item.get("media_type") not in (
+                "youtube_video",
+                "youtube_shorts"
+            ):
                 continue
 
             status = item.get(

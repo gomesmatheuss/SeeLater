@@ -44,13 +44,14 @@ class GroupItemsPage(ft.Column):
             description,
             size=12,
             color=ft.Colors.GREY_400,
-            visible=bool(description)
+            # visible=bool(description)
+            visible=False
         )
 
         self.description_button = ft.IconButton(
-            icon=ft.Icons.VISIBILITY_OFF,
+            icon=ft.Icons.VISIBILITY,
             icon_size=18,
-            tooltip="Ocultar descrição",
+            tooltip="Mostrar descrição",
             visible=bool(description),
             on_click=self.toggle_description
         )

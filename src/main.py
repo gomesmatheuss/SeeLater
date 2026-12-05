@@ -66,15 +66,21 @@ ft.app(main)
 #
 # 4. Reorganizar a ordem do itens.
 #
-# 5. Remover itens.
+# ok 5. Remover itens.
 #
-# 6. Marcar como visto.
+# ok 6. Marcar como visto.
 #
-# 7. Mover para o grupo X.
+# ok 7. Mover para o grupo X.
 # 
 # 8. Mover para a home.
 #
 # 9. Botão para exibir items marcados como visto.
+#
+# 10. Configurações do grupo.
+#   - Configurações individuais para grupos.
+#   - Escolher adicionar itens ao inicio ou ao final da lista.
+#   - Escolher exibir a lista invertida.
+#   - Poder importar um arquivo e ignorar todos os item que não forem de site x.
 
 
 # ==========================================

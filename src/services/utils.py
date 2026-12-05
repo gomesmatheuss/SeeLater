@@ -13,29 +13,36 @@ def get_yt_url_code(url):
 
     url = url.strip()
 
-    # Permite URLs sem protocolo explícito.
     if not url.startswith(("http://", "https://")):
         url = "https://" + url
 
     try:
         parsed_url = urlparse(url)
         hostname = (parsed_url.hostname or "").lower()
+        path_parts = parsed_url.path.strip("/").split("/")
 
-        # Formato: youtube.com/watch?v=ID
-        if hostname in ("youtube.com", "www.youtube.com", "m.youtube.com"):
-            if parsed_url.path != "/watch":
+        if hostname in (
+            "youtube.com",
+            "www.youtube.com",
+            "m.youtube.com"
+        ):
+            if parsed_url.path == "/watch":
+                video_id = parse_qs(
+                    parsed_url.query
+                ).get("v", [None])[0]
+
+            elif len(path_parts) == 2 and path_parts[0] == "shorts":
+                video_id = path_parts[1]
+
+            else:
                 return None
 
-            video_id = parse_qs(parsed_url.query).get("v", [None])[0]
-
-        # Formato: youtu.be/ID
         elif hostname == "youtu.be":
-            video_id = parsed_url.path.strip("/").split("/")[0]
+            video_id = path_parts[0] if path_parts else None
 
         else:
             return None
 
-        # IDs de vídeos do YouTube possuem 11 caracteres.
         if video_id and re.fullmatch(r"[a-zA-Z0-9_-]{11}", video_id):
             return video_id
 

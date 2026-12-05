@@ -1,6 +1,33 @@
-
 import flet as ft
 from services.utils import format_timestamp, format_view_count
+
+
+def format_video_duration(duration):
+    if duration is None:
+        return "00:00"
+
+    duration = str(duration).strip()
+
+    if not duration:
+        return "00:00"
+
+    # Quando recebe somente segundos.
+    if duration.isdigit():
+        total_seconds = int(duration)
+        minutes, seconds = divmod(total_seconds, 60)
+
+        return f"{minutes:02d}:{seconds:02d}"
+
+    # Quando já recebe uma duração com separadores.
+    parts = duration.split(":")
+
+    if len(parts) == 2:
+        return f"{parts[0].zfill(2)}:{parts[1].zfill(2)}"
+
+    if len(parts) == 3:
+        return ":".join(part.zfill(2) for part in parts)
+
+    return duration
 
 
 class CardTexts(ft.Column):
@@ -219,6 +246,28 @@ class YouTubeVideoCard(ft.Column):
                                     )
                                 ),
 
+                                (
+                                    ft.Container(
+                                        left=6,
+                                        bottom=6,
+                                        bgcolor=ft.Colors.BLACK,
+                                        opacity=0.85,
+                                        padding=ft.padding.symmetric(
+                                            horizontal=6,
+                                            vertical=3
+                                        ),
+                                        border_radius=ft.border_radius.all(4),
+                                        content=ft.Text(
+                                            value="Shorts",
+                                            size=11,
+                                            color=ft.Colors.WHITE,
+                                            weight=ft.FontWeight.BOLD
+                                        )
+                                    )
+                                    if item.get("media_type") == "youtube_shorts"
+                                    else ft.Container()
+                                ),
+
                                 ft.Container(
                                     right=6,
                                     bottom=6,
@@ -230,7 +279,9 @@ class YouTubeVideoCard(ft.Column):
                                     ),
                                     border_radius=ft.border_radius.all(4),
                                     content=ft.Text(
-                                        value=item.get("duration") or "00:00",
+                                        value=format_video_duration(
+                                            item.get("duration")
+                                        ),
                                         size=11,
                                         color=ft.Colors.WHITE,
                                         weight=ft.FontWeight.BOLD

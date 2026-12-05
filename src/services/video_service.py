@@ -294,13 +294,20 @@ def ensure_video_thumbnail(video: Video):
 
     return video
 
-def get_video_info(tab: dict, force_refresh=False):
-    cache_key = get_yt_url_code(
-        tab.get("url", "")
-    )
+def get_youtube_media_type(url):
+    if isinstance(url, str) and "/shorts/" in url:
+        return MediaType.YOUTUBE_SHORTS
 
-    if not cache_key or "youtube" not in tab.get("url", ""):
+    return MediaType.YOUTUBE_VIDEO
+
+def get_video_info(tab: dict, force_refresh=False):
+    url = tab.get("url", "")
+    cache_key = get_yt_url_code(url)
+
+    if not cache_key or "youtube" not in url:
         return get_not_loaded_video_info(tab)
+
+    media_type = get_youtube_media_type(url)
 
     # Na fila normal, reutiliza os dados já salvos.
     # No importador, force_refresh=True ignora o cache do MongoDB.
@@ -312,6 +319,7 @@ def get_video_info(tab: dict, force_refresh=False):
 
             video = Video.from_dict(existing)
 
+            video.media_type = media_type
             video = ensure_video_thumbnail(video)
 
             return video
@@ -329,7 +337,7 @@ def get_video_info(tab: dict, force_refresh=False):
                 "yt-dlp",
                 "-j",
                 "--no-playlist",
-                tab.get("url")
+                url
             ],
             capture_output=True,
             text=True,
@@ -361,7 +369,7 @@ def get_video_info(tab: dict, force_refresh=False):
 
         return Video(
             id=cache_key,
-            url=tab["url"],
+            url=url,
             title=data.get("title"),
             uploader=data.get("uploader"),
             view_count=data.get("view_count"),
@@ -372,7 +380,7 @@ def get_video_info(tab: dict, force_refresh=False):
             channel_thumbnail_path=channel_thumbnail_path,
             last_update=datetime.now(),
             load_status=LoadStatus.LOAD_SUCCESS,
-            media_type=MediaType.YOUTUBE_VIDEO,
+            media_type=media_type,
             active=True
         )
 
@@ -385,13 +393,12 @@ def get_video_info(tab: dict, force_refresh=False):
         return None
 
 def get_not_loaded_video_info(tab: dict):
-    cache_key = get_yt_url_code(
-        tab.get("url", "")
-    )
+    url = tab.get("url", "")
+    cache_key = get_yt_url_code(url)
 
     return Video(
         id=cache_key,
-        url=tab.get("url"),
+        url=url,
         title=tab.get("title"),
         uploader="?",
         view_count=0,
@@ -406,13 +413,12 @@ def get_not_loaded_video_info(tab: dict):
         last_update=datetime.now(),
         load_status=LoadStatus.LOAD_FAILED,
         media_type=(
-            MediaType.YOUTUBE_VIDEO
-            if "youtube" in tab.get("url")
+            get_youtube_media_type(url)
+            if cache_key
             else MediaType.WEBSITE
         ),
         active=True
     )
-
 
 def ensure_channel_thumbnail(video: Video):
     """
@@ -477,7 +483,6 @@ def save_from_url(tab: Tab):
     save_tab(
         tab
     )
-
 
 
 def load_card_info(tab: dict, VIDEOS, MEDIA_DATA=None):
@@ -593,4 +598,3 @@ def load_card_info(tab: dict, VIDEOS, MEDIA_DATA=None):
         media_type=MediaType(media_type),
         active=tab.get("active", True)
     )
-
