@@ -6,8 +6,9 @@ from components.media_collection import MediaCollection
 from components.search_bar import SearchBar
 
 from services.group_service import GroupService
+from services.db_service import update_group_item
 from services.video_queue_service import get_video_queue
-from services.tweet_service import load_and_save_tweet_info
+from services.media_metadata_service import load_and_save_media_info
 
 from components.importer.import_dialog import ImportItemsDialog
 
@@ -24,7 +25,7 @@ class GroupItemsPage(ft.Column):
 
         self.service = GroupService()
         self.video_queue = get_video_queue()
-        self.loading_tweets = set()
+        self.loading_media = set()
 
         self.search_term = ""
         self.items_per_page = 54
@@ -153,67 +154,89 @@ class GroupItemsPage(ft.Column):
             on_mark_watched=self.confirm_mark_as_watched,
             on_move_item=self.open_move_item_dialog,
             on_delete_item=self.delete_item,
-            on_load_info=self.load_tweet_info
+            on_load_info=self.load_media_info
         )
 
     # ==================================
-    # CARREGAMENTO DE INFORMAÇÕES DO TWEET
+    # CARREGAMENTO DE INFORMAÇÕES DA MÍDIA
     # ==================================
 
-    def load_tweet_info(self, item):
+    def load_media_info(self, item):
 
         media_id = item.get("media_id") or item.get("url")
 
         if not media_id:
             return
 
-        # Evita carregar o mesmo tweet simultaneamente.
-        if media_id in self.loading_tweets:
+        # Evita carregar a mesma mídia simultaneamente.
+        if media_id in self.loading_media:
             return
 
-        self.loading_tweets.add(media_id)
+        self.loading_media.add(media_id)
 
         self.page.open(
             ft.SnackBar(
                 content=ft.Text(
-                    "Carregando informações do tweet..."
+                    "Carregando informações da mídia..."
                 ),
                 open=True
             )
         )
 
         thread = threading.Thread(
-            target=self.load_tweet_info_worker,
+            target=self.load_media_info_worker,
             args=(item, media_id),
             daemon=True
         )
 
         thread.start()
 
+    def load_media_info_worker(self, item, media_id):
 
-    def load_tweet_info_worker(self, item, media_id):
+        result = load_and_save_media_info(item)
 
-        result = load_and_save_tweet_info(item)
+        success = result is not None
+
+        if success:
+            new_media_id = result.get("id")
+
+            if not new_media_id:
+                success = False
+
+            elif not item.get("media_id"):
+                try:
+                    update_group_item(
+                        item["group_id"],
+                        item["_id"],
+                        {"media_id": new_media_id}
+                    )
+
+                    item["media_id"] = new_media_id
+
+                except Exception as e:
+                    success = False
+                    print(
+                        f"Erro ao atualizar media_id do item: {e}"
+                    )
 
         try:
             self.app_page.run_task(
-                self.refresh_after_tweet_load,
+                self.refresh_after_media_load,
                 media_id,
-                result is not None
+                success
             )
 
         except Exception as e:
 
-            self.loading_tweets.discard(media_id)
+            self.loading_media.discard(media_id)
 
             print(
-                f"Erro ao agendar atualização do tweet: {e}"
+                f"Erro ao agendar atualização da mídia: {e}"
             )
 
+    async def refresh_after_media_load(self, media_id, success):
 
-    async def refresh_after_tweet_load(self, media_id, success):
-
-        self.loading_tweets.discard(media_id)
+        self.loading_media.discard(media_id)
 
         if self.page is None:
             return
@@ -225,7 +248,7 @@ class GroupItemsPage(ft.Column):
             self.page.open(
                 ft.SnackBar(
                     content=ft.Text(
-                        "Informações do tweet atualizadas."
+                        "Informações da mídia atualizadas."
                     ),
                     open=True
                 )
@@ -236,7 +259,7 @@ class GroupItemsPage(ft.Column):
             self.page.open(
                 ft.SnackBar(
                     content=ft.Text(
-                        "Não foi possível carregar as informações do tweet."
+                        "Não foi possível carregar as informações da mídia."
                     ),
                     open=True
                 )

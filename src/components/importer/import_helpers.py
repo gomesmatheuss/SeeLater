@@ -86,6 +86,31 @@ def extract_media_id(url, media_type):
 
         return None
 
+    if media_type == "website":
+        try:
+            parsed = urlparse(url)
+
+            hostname = parsed.netloc.lower().split(":")[0]
+
+            if hostname in {
+                "thingiverse.com",
+                "www.thingiverse.com"
+            }:
+                import re
+
+                match = re.search(
+                    r"/thing:(\d+)",
+                    parsed.path
+                )
+
+                if match:
+                    return f"thingiverse_{match.group(1)}"
+
+        except Exception:
+            pass
+
+        return None
+
     if media_type not in ("youtube_video", "youtube_shorts"):
         return None
 

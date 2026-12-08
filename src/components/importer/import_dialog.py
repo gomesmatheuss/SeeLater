@@ -4,6 +4,7 @@ import flet as ft
 from urllib.parse import urlparse
 
 from models.enums.load_status import LoadStatus
+from models.enums.media_type import MediaType
 from components.importer.import_preview import ImportPreview
 from components.importer.bulk_tags_dialog import BulkTagsDialog
 from components.importer.import_helpers import (
@@ -18,6 +19,7 @@ from services.import_service import (
     get_existing_items
 )
 from services.video_queue_service import get_video_queue
+from services.media_metadata_service import load_and_save_media_info
 
 
 class ImportItemsDialog(ft.AlertDialog):
@@ -406,6 +408,19 @@ class ImportItemsDialog(ft.AlertDialog):
 
             return
 
+        # Mídias que não são vídeos do YouTube
+        if item["media_type"] not in (
+            MediaType.YOUTUBE_VIDEO.value,
+            MediaType.YOUTUBE_SHORTS.value,
+            MediaType.YOUTUBE_CHANNEL.value,
+        ):
+            self.metadata_requests[id(item)] = {
+                "media_type": "generic"
+            }
+
+            self.page.run_thread(self.load_generic_metadata, item)
+            return
+
         # ==================================
         # YOUTUBE
         # ==================================
@@ -480,6 +495,20 @@ class ImportItemsDialog(ft.AlertDialog):
                 error
             )
 
+    def load_generic_metadata(self, item):
+
+        media = load_and_save_media_info(item)
+
+        if not media:
+            self.on_metadata_loaded(
+                item,
+                None,
+                "Não foi possível carregar os metadados desta mídia."
+            )
+            return
+
+        self.on_metadata_loaded(item, media, None)
+
     def on_metadata_loaded(self, item, media, error):
 
         self.metadata_requests.pop(id(item), None)
@@ -522,6 +551,21 @@ class ImportItemsDialog(ft.AlertDialog):
                 item["upload_date"] = media.upload_date
                 item["last_update"] = media.last_update
                 item["media_files"] = media.media_files
+
+            elif isinstance(media, dict):
+
+                item["media_id"] = media.get("id")
+                item["title"] = media.get("title") or item.get("title")
+                item["description"] = media.get("description")
+                item["thumbnail_path"] = media.get("thumbnail_path")
+                item["uploader"] = media.get("uploader")
+                item["uploader_username"] = media.get("uploader_username")
+                item["uploader_image_path"] = media.get("uploader_image_path")
+                item["view_count"] = media.get("view_count")
+                item["like_count"] = media.get("like_count")
+                item["repost_count"] = media.get("repost_count")
+                item["upload_date"] = media.get("upload_date")
+                item["media_files"] = media.get("media_files", [])
 
             else:
 
@@ -677,9 +721,13 @@ class ImportItemsDialog(ft.AlertDialog):
                     item.get("metadata_status") == "loaded"
                 )
 
-                media_id = extract_media_id(
-                    item["url"],
-                    item["media_type"]
+                media_id = (
+                    item.get("media_id")
+                    if metadata_loaded
+                    else extract_media_id(
+                        item["url"],
+                        item["media_type"]
+                    )
                 )
 
                 item_data = {

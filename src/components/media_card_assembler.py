@@ -59,5 +59,6 @@ class MediaCardAssembler:
         return card_class(
             item=item_data,
             page=page,
-            tags=tags
+            tags=tags,
+            on_load_info=on_load_info
         )

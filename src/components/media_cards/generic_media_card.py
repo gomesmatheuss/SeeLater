@@ -7,13 +7,15 @@ class GenericMediaCard(ft.Column):
         self,
         item: dict,
         page: ft.Page,
-        tags=None
+        tags=None,
+        on_load_info=None
     ):
         super().__init__()
 
         self.item = item
         self.page = page
         self.tags = tags or []
+        self.on_load_info = on_load_info
 
         self.width = 280
         self.alignment = ft.MainAxisAlignment.START
@@ -173,8 +175,8 @@ class GenericMediaCard(ft.Column):
                                     ft.PopupMenuItem(
                                         text="Carregar Informações",
                                         height=30,
-                                        on_click=self.action_not_available,
-                                        disabled=True
+                                        on_click=self.load_info,
+                                        disabled=self.on_load_info is None
                                     ),
                     
                                     ft.PopupMenuItem(
@@ -302,6 +304,11 @@ class GenericMediaCard(ft.Column):
             delta=160,
             duration=200
         )
+
+    def load_info(self, e):
+
+        if self.on_load_info:
+            self.on_load_info(self.item)
 
     def action_not_available(self, e):
 

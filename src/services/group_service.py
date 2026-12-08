@@ -170,11 +170,11 @@ class GroupService:
 
                 for field in fields_to_inherit:
 
-                    if not enriched_item.get(field):
-                        enriched_item[field] = (
-                            video_data.get(field)
-                            or media_info.get(field)
-                        )
+                    if field in media_info and media_info.get(field):
+                        enriched_item[field] = media_info[field]
+
+                    elif not enriched_item.get(field):
+                        enriched_item[field] = video_data.get(field)
 
                 enriched_items.append(enriched_item)
 

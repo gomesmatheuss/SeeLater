@@ -527,7 +527,6 @@ def load_card_info(tab: dict, VIDEOS, MEDIA_DATA=None):
 
         return get_not_loaded_video_info(tab)
 
-    
     # Tweets
     if media_type == MediaType.TWITTER_TWEET.value:
 
@@ -580,21 +579,52 @@ def load_card_info(tab: dict, VIDEOS, MEDIA_DATA=None):
         )
 
     # Demais tipos de mídia
-    return Video(
-        id=str(tab.get("content_id") or tab.get("url")),
+    media_id = (
+        tab.get("content_id")
+        or extract_media_id(
+            tab.get("url", ""),
+            media_type
+        )
+        or tab.get("url")
+    )
+
+    # Tenta carregar os metadados existentes.
+    media_data = (
+        MEDIA_DATA.get(media_id)
+        if media_id and MEDIA_DATA
+        else None
+    )
+
+    if media_data:
+
+        # Remove campos do MongoDB que não pertencem ao modelo.
+        fields = MediaData.__dataclass_fields__
+
+        media_data = {
+            key: value
+            for key, value in media_data.items()
+            if key in fields
+        }
+
+        return MediaData(**media_data)
+
+    # Mídia ainda sem metadados: cria um objeto provisório.
+    return MediaData(
+        id=str(media_id or tab.get("url")),
         url=tab.get("url", ""),
+        media_type=media_type,
         title=tab.get("title") or "Título não disponível",
-        uploader="",
-        view_count=0,
+        description=None,
         thumbnail_path=None,
-        upload_date=tab.get("create_at") or datetime.now(),
-        duration="",
-        channel_id=None,
-        channel_thumbnail_path=None,
-        last_update=tab.get("last_update") or datetime.now(),
-        load_status=LoadStatus(
-            tab.get("load_status", LoadStatus.LOAD_FAILED)
-        ),
-        media_type=MediaType(media_type),
+        uploader=None,
+        uploader_username=None,
+        uploader_image_path=None,
+        view_count=None,
+        like_count=None,
+        repost_count=None,
+        upload_date=None,
+        last_update=tab.get("last_update"),
+        media_files=[],
         active=tab.get("active", True)
     )
+
