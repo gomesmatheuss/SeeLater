@@ -97,13 +97,15 @@ class GroupService:
     # ITENS DOS GRUPOS
     # --------------------------------------------------
 
+    
     def get_group_items(self, group_id, hard_refresh=False):
         """
         Retorna os documentos independentes de um grupo,
-        combinados com os metadados globais dos vídeos.
+        combinados com os metadados globais dos vídeos e mídias.
 
-        Os dados próprios do grupo têm prioridade sobre
-        os dados da coleção global.
+        Os dados próprios do grupo têm prioridade,
+        exceto quando o status global é mais atualizado
+        que JSON_IMPORTED.
         """
 
         group_id = str(group_id)
@@ -137,19 +139,40 @@ class GroupService:
                 video_data = videos.get(media_id, {})
                 media_info = media_data.get(media_id, {})
 
-                # Combina os metadados globais com os dados independentes
-                # do item no grupo. Os dados do grupo têm prioridade.
+                # Se não houver media_id, procura os metadados pela URL.
+                if not media_info and item.get("url"):
+
+                    item_url = item.get("url").rstrip("/")
+
+                    for media in media_data.values():
+
+                        if media.get("url", "").rstrip("/") == item_url:
+                            media_info = media
+                            break
+
+                # Combina os metadados globais com os dados independentes.
                 enriched_item = {
                     **media_info,
                     **video_data,
                     **item
                 }
 
+                # Aproveita o status global quando o item ainda não
+                # possui um resultado de carregamento próprio.
+                group_status = item.get("load_status")
+                global_status = media_info.get("load_status")
+
+                if (
+                    group_status in (None, "json_imported", "ready_for_load")
+                    and global_status in ("load_success", "load_failed")
+                ):
+                    enriched_item["load_status"] = global_status
+
                 # Não exibe itens já marcados como assistidos.
                 if enriched_item.get("load_status") == "watched":
                     continue
 
-                # Recupera informações do vídeo quando o item do grupo
+                # Recupera informações da mídia quando o item do grupo
                 # ainda não possui esses dados.
                 fields_to_inherit = [
                     "thumbnail_path",
@@ -181,7 +204,6 @@ class GroupService:
             self.items_cache[group_id] = enriched_items
 
         # Verifica se as thumbnails dos vídeos continuam disponíveis.
-        # Essa verificação também acontece quando os itens vêm do cache.
         for item in self.items_cache[group_id]:
 
             if item.get("media_type") not in (
@@ -195,7 +217,6 @@ class GroupService:
             if not media_id:
                 continue
 
-            # Não verifica novamente vídeos já processados.
             if media_id in self.checked_video_thumbnails:
                 continue
 

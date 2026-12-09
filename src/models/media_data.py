@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
+from models.enums.load_status import LoadStatus
 
 
 @dataclass
@@ -21,6 +22,7 @@ class MediaData:
     repost_count: int = None
 
     upload_date: datetime = None
+    load_status: str = LoadStatus.LOAD_SUCCESS.value
     last_update: datetime = None
 
     media_files: list = None

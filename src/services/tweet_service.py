@@ -9,7 +9,8 @@ import urllib.error
 from dataclasses import asdict
 from datetime import datetime
 from models.media_data import MediaData
-from services.db_service import save_media_data
+from models.enums.load_status import LoadStatus
+from services.db_service import save_media_data, update_group_item
 
 
 TWEET_CACHE_DIR = "./storage/data/tweets"
@@ -116,47 +117,95 @@ def download_tweet_image(url, destination):
 
 def download_tweet_media(tweet_id, media_files):
     """
-    Baixa as imagens do tweet e atualiza os caminhos locais.
+    Baixa as mídias do tweet e atualiza os caminhos locais.
 
-    Cada item de media_files recebe o campo local_path.
-    A primeira imagem baixada também é usada como thumbnail.
+    Fotos:
+        Baixa a imagem original e salva localmente.
+
+    Vídeos e GIFs:
+        Baixa somente a thumbnail fornecida pela FxTwitter.
+
+    A primeira prévia disponível é utilizada como thumbnail do card.
     """
 
     updated_media = []
-    thumbnail_path = None
+    thumbnail_path = get_tweet_thumbnail_path(tweet_id)
 
     for index, media in enumerate(media_files):
+
         media_data = media.copy()
+        media_type = media_data.get("type")
 
-        # Por enquanto, baixamos somente imagens estáticas.
-        if media_data.get("type") != "photo":
-            media_data["local_path"] = None
-            updated_media.append(media_data)
-            continue
+        # ----------------------------------
+        # FOTOS
+        # ----------------------------------
 
-        image_url = media_data.get("url")
-        destination = get_tweet_media_path(tweet_id, index)
+        if media_type == "photo":
 
-        local_path = download_tweet_image(
-            image_url,
-            destination
-        )
+            destination = get_tweet_media_path(
+                tweet_id,
+                index
+            )
 
-        media_data["local_path"] = local_path
+            local_path = download_tweet_image(
+                media_data.get("url"),
+                destination
+            )
 
-        if local_path and thumbnail_path is None:
-            thumbnail_path = get_tweet_thumbnail_path(tweet_id)
+            media_data["local_path"] = local_path
 
-            # A thumbnail é uma cópia da primeira imagem.
-            if not os.path.isfile(thumbnail_path):
+            # A primeira foto pode ser a thumbnail.
+            if local_path and not os.path.isfile(thumbnail_path):
+
                 shutil.copy2(
                     local_path,
                     thumbnail_path
                 )
 
+            updated_media.append(media_data)
+            continue
+
+        # ----------------------------------
+        # VÍDEOS E GIFS
+        # ----------------------------------
+
+        if media_type in ("video", "gif", "animated_gif"):
+
+            media_data["local_path"] = None
+
+            # A FxTwitter fornece uma imagem específica
+            # para representar vídeos e GIFs.
+            preview_url = media_data.get("thumbnail_url")
+
+            if preview_url and not os.path.isfile(thumbnail_path):
+
+                downloaded_thumbnail = download_tweet_image(
+                    preview_url,
+                    thumbnail_path
+                )
+
+                if not downloaded_thumbnail:
+                    print(
+                        f"Não foi possível baixar a thumbnail "
+                        f"da mídia {index} do tweet {tweet_id}."
+                    )
+
+            updated_media.append(media_data)
+            continue
+
+        # ----------------------------------
+        # OUTROS TIPOS
+        # ----------------------------------
+
+        media_data["local_path"] = None
         updated_media.append(media_data)
 
+    # Só informa o caminho se a thumbnail realmente existir.
+    if not os.path.isfile(thumbnail_path):
+        thumbnail_path = None
+
     return updated_media, thumbnail_path
+
 
 
 def get_tweet_info(tab):
@@ -255,33 +304,95 @@ def load_and_save_tweet_info(item):
     Retorna os dados atualizados ou None em caso de falha.
     """
 
+    import re
+
     url = item.get("url")
 
-    if not url:
-        print("Não foi possível carregar o tweet: URL não encontrada.")
+    match = re.search(r"/status/(\d+)", url or "")
+
+    if not match:
+        print(f"Não foi possível identificar o ID do tweet. URL: {url}")
         return None
 
+    tweet_id = f"twitter_{match.group(1)}"
+
     try:
-        # Reaproveita a função existente de consulta ao FxTwitter.
-        media = get_tweet_info({
-            "url": url
-        })
+        if not url:
+            raise ValueError("URL do tweet não disponível.")
+
+        media = get_tweet_info({"url": url})
 
         if media is None:
-            return None
+            raise Exception(
+                "Não foi possível carregar as informações do tweet."
+            )
 
-        # Converte MediaData para dicionário.
         media_dict = asdict(media)
+        media_dict["load_status"] = LoadStatus.LOAD_SUCCESS.value
 
-        # Salva ou atualiza o registro no MongoDB.
+        # Salva os metadados compartilháveis.
         save_media_data(media_dict)
 
-        print(
-            f"Informações do tweet carregadas: {media_dict['id']}"
+        # Atualiza o item específico do grupo.
+        update_group_item(
+            item["group_id"],
+            item["_id"],
+            {
+                "media_id": media_dict["id"],
+                "load_status": LoadStatus.LOAD_SUCCESS.value
+            }
         )
 
+        print(f"Informações do tweet {tweet_id} salvas com sucesso.")
         return media_dict
 
     except Exception as e:
-        print(f"Erro ao carregar informações do tweet: {e}")
+        print(f"Erro ao carregar tweet {tweet_id}: {e}")
+
+        # Registra a falha em media_data.
+        save_media_data({
+            "id": tweet_id,
+            "url": url,
+            "media_type": "twitter_tweet",
+            "load_status": LoadStatus.LOAD_FAILED.value
+        })
+
+        # Registra a falha no item específico do grupo.
+        update_group_item(
+            item["group_id"],
+            item["_id"],
+            {
+                "load_status": LoadStatus.LOAD_FAILED.value
+            }
+        )
+
         return None
+
+
+def mark_tweet_load_failed(item):
+
+    tweet_id = item.get("id")
+
+    if tweet_id:
+        tweet_id = str(tweet_id)
+
+        if not tweet_id.startswith("twitter_"):
+            tweet_id = f"twitter_{tweet_id}"
+
+    else:
+        url = item.get("url", "")
+        match = re.search(r"/status/(\d+)", url)
+
+        if not match:
+            print("Não foi possível identificar o ID do tweet.")
+            return
+
+        tweet_id = f"twitter_{match.group(1)}"
+
+    save_media_data({
+        "id": tweet_id,
+        "media_type": "twitter_tweet",
+        "load_status": LoadStatus.LOAD_FAILED.value
+    })
+
+    print(f"Falha ao carregar informações do tweet: {tweet_id}")

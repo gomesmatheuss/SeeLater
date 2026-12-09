@@ -9,6 +9,7 @@ from services.group_service import GroupService
 from services.db_service import update_group_item
 from services.video_queue_service import get_video_queue
 from services.media_metadata_service import load_and_save_media_info
+from services.tweet_service import load_and_save_tweet_info
 
 from components.importer.import_dialog import ImportItemsDialog
 
@@ -193,17 +194,26 @@ class GroupItemsPage(ft.Column):
 
     def load_media_info_worker(self, item, media_id):
 
-        result = load_and_save_media_info(item)
+        media_type = item.get("media_type")
+
+        # Tweets utilizam o serviço específico do Twitter.
+        if media_type == "twitter_tweet":
+            result = load_and_save_tweet_info(item)
+
+        else:
+            result = load_and_save_media_info(item)
 
         success = result is not None
 
         if success:
+
             new_media_id = result.get("id")
 
             if not new_media_id:
                 success = False
 
             elif not item.get("media_id"):
+
                 try:
                     update_group_item(
                         item["group_id"],
@@ -214,12 +224,15 @@ class GroupItemsPage(ft.Column):
                     item["media_id"] = new_media_id
 
                 except Exception as e:
+
                     success = False
+
                     print(
                         f"Erro ao atualizar media_id do item: {e}"
                     )
 
         try:
+
             self.app_page.run_task(
                 self.refresh_after_media_load,
                 media_id,
@@ -241,29 +254,23 @@ class GroupItemsPage(ft.Column):
         if self.page is None:
             return
 
+        # Atualiza os dados e limpa o cache do grupo.
+        self.load_items(hard_refresh=True)
+
         if success:
 
-            self.load_items(hard_refresh=True)
-
-            self.page.open(
-                ft.SnackBar(
-                    content=ft.Text(
-                        "Informações da mídia atualizadas."
-                    ),
-                    open=True
-                )
-            )
+            message = "Informações da mídia atualizadas."
 
         else:
 
-            self.page.open(
-                ft.SnackBar(
-                    content=ft.Text(
-                        "Não foi possível carregar as informações da mídia."
-                    ),
-                    open=True
-                )
+            message = "Não foi possível carregar as informações da mídia."
+
+        self.page.open(
+            ft.SnackBar(
+                content=ft.Text(message),
+                open=True
             )
+        )
 
     # ==================================
     # CARREGAMENTO DOS ITENS

@@ -2,6 +2,7 @@
 import flet as ft
 
 from services.utils import format_timestamp, format_view_count
+from models.enums.load_status import LoadStatus
 
 
 class TweetCardTexts(ft.Column):
@@ -187,7 +188,7 @@ class TweetCard(ft.Column):
 
         video_count = sum(
             1 for media in media_files
-            if media.get("type") in ("video", "animated_gif")
+            if media.get("type") in ("video", "gif", "animated_gif")
         )
 
         # Texto da quantidade de mídias.
@@ -209,8 +210,48 @@ class TweetCard(ft.Column):
         else:
             media_label = None
 
-        thumbnail_controls = [
-            (
+        load_failed = (
+            item.get("load_status") == LoadStatus.LOAD_FAILED.value
+        )
+
+        if load_failed:
+
+            thumbnail_content = ft.Container(
+                width=280,
+                height=157.5,
+                bgcolor=ft.Colors.BLUE_GREY_900,
+                padding=16,
+                alignment=ft.alignment.center,
+                content=ft.Column(
+                    spacing=8,
+                    alignment=ft.MainAxisAlignment.CENTER,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Icon(
+                            ft.Icons.WARNING_AMBER_ROUNDED,
+                            size=38,
+                            color=ft.Colors.AMBER_400
+                        ),
+                        ft.Text(
+                            value="Falha ao carregar informações",
+                            size=13,
+                            color=ft.Colors.WHITE,
+                            weight=ft.FontWeight.BOLD,
+                            text_align=ft.TextAlign.CENTER
+                        ),
+                        ft.Text(
+                            value="Tente carregar novamente pelo menu do tweet.",
+                            size=11,
+                            color=ft.Colors.GREY_400,
+                            text_align=ft.TextAlign.CENTER
+                        )
+                    ]
+                )
+            )
+
+        elif media_files or item.get("load_status") == LoadStatus.JSON_IMPORTED.value:
+
+            thumbnail_content = (
                 ft.Image(
                     src=item["thumbnail_path"],
                     width=280,
@@ -230,6 +271,31 @@ class TweetCard(ft.Column):
                     )
                 )
             )
+
+        else:
+
+            thumbnail_content = ft.Container(
+                width=280,
+                height=157.5,
+                bgcolor=ft.Colors.BLUE_GREY_900,
+                padding=16,
+                alignment=ft.alignment.center,
+                content=ft.Text(
+                    value=(
+                        item.get("description")
+                        or "Tweet sem conteúdo disponível."
+                    ),
+                    size=14,
+                    color=ft.Colors.WHITE,
+                    weight=ft.FontWeight.W_500,
+                    max_lines=6,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                    text_align=ft.TextAlign.CENTER
+                )
+            )
+
+        thumbnail_controls = [
+            thumbnail_content
         ]
 
         # Quantidade de mídias - canto inferior direito.
