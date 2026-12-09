@@ -1,7 +1,7 @@
+
 import os
 
 from services.video_service import CACHE_DIR
-
 from services.video_service import load_card_info
 from services.db_service import (
     get_tabs_list,
@@ -10,6 +10,7 @@ from services.db_service import (
     get_all_tags,
     set_watched,
     mark_home_item_as_watched_with_history,
+    delete_home_item_with_history,
     update_watched_item_thumb_status
 )
 from models.enums.load_status import LoadStatus
@@ -153,7 +154,7 @@ class GridService:
         videos = self.get_valid_videos(search_term)
 
         return len(videos)
-    
+
     def mark_as_watched(self, video):
 
         result = mark_home_item_as_watched_with_history(
@@ -194,6 +195,34 @@ class GridService:
 
         return result
 
+    def delete_home_item(self, item):
+        """
+        Exclui um item da Home, mantendo os metadados
+        e arquivos caso ainda existam outras referências.
+        """
+
+        if not isinstance(item, dict):
+            item = item.__dict__.copy()
+
+        media_id = item.get("id")
+        url = item.get("url")
+
+        if not media_id and not url:
+            raise ValueError(
+                "Não foi possível identificar a mídia para exclusão."
+            )
+
+        result = delete_home_item_with_history(
+            media_id=media_id,
+            url=url
+        )
+
+        # Invalida o cache para remover o item da listagem.
+        self.video_cache.clear()
+        self.load_data(hard_refresh=True)
+
+        return result
+
     def get_pending_tabs(self, videos):
         """
         Retorna somente os Tabs que ainda não foram
@@ -209,7 +238,11 @@ class GridService:
 
         for video in videos:
 
-            media_type = getattr(video.media_type, "value", video.media_type)
+            media_type = getattr(
+                video.media_type,
+                "value",
+                video.media_type
+            )
 
             if media_type != "youtube_video":
                 continue

@@ -53,6 +53,7 @@ class MediaCardAssembler:
                 page=page,
                 tags=tags,
                 on_delete_item=on_delete_item,
+                on_move_item=on_move_item,
                 on_load_info=on_load_info
             )
 
@@ -60,5 +61,8 @@ class MediaCardAssembler:
             item=item_data,
             page=page,
             tags=tags,
+            on_move_item=on_move_item,
+            on_delete_item=on_delete_item,
             on_load_info=on_load_info
         )
+    

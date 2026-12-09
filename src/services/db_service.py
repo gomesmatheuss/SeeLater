@@ -1074,6 +1074,150 @@ def mark_home_item_as_watched_with_history(video_id, url=None):
     }
 
 
+def delete_home_item_with_history(media_id, url=None):
+    """
+    Exclui um item da Home, registra a exclusão
+    e verifica se o conteúdo ainda está referenciado
+    em outros locais do SeeLater.
+
+    Os metadados e arquivos globais não são apagados.
+    """
+
+    conditions = []
+
+    if media_id:
+        conditions.append({"content_id": media_id})
+
+    if url:
+        conditions.append({"url": url})
+
+    if not conditions:
+        raise ValueError("Identificador da mídia não informado.")
+
+    # Localiza a entrada ativa da Home.
+    tab = tabs_collection.find_one({
+        "active": True,
+        "$or": conditions
+    })
+
+    if not tab:
+        raise ValueError("Item não encontrado na Home.")
+
+    media_type = getattr(
+        tab.get("media_type"),
+        "value",
+        tab.get("media_type")
+    )
+
+    # Recupera os metadados conforme o tipo de mídia.
+    if media_type == "twitter_tweet":
+        media_data = (
+            media_data_collection.find_one({"id": media_id})
+            if media_id else None
+        )
+    else:
+        media_data = (
+            videos_collection.find_one({"id": media_id})
+            if media_id else None
+        )
+
+    media_data = media_data or {}
+
+    now = datetime.now()
+
+    history_item = {
+        "url": tab.get("url"),
+        "title": (
+            tab.get("title")
+            or media_data.get("title")
+            or media_data.get("description")
+        ),
+        "channel_name": (
+            media_data.get("uploader")
+            or media_data.get("author_name")
+        ),
+        "deleted_from": "home",
+        "group_name": None,
+        "deleted_at": now
+    }
+
+    history_result = deleted_items_collection.insert_one(
+        history_item
+    )
+
+    try:
+        result = tabs_collection.update_one(
+            {
+                "_id": tab["_id"],
+                "active": True
+            },
+            {
+                "$set": {
+                    "active": False,
+                    "load_status": "deleted",
+                    "last_update": now
+                }
+            }
+        )
+
+        if result.matched_count == 0:
+            raise ValueError(
+                "Não foi possível excluir o item da Home."
+            )
+
+    except Exception:
+        deleted_items_collection.delete_one({
+            "_id": history_result.inserted_id
+        })
+        raise
+
+    # Verifica referências nos grupos.
+    group_conditions = []
+
+    if media_id:
+        group_conditions.append({"media_id": media_id})
+
+    if tab.get("url"):
+        group_conditions.append({"url": tab["url"]})
+
+    other_group_item = None
+
+    if group_conditions:
+        other_group_item = group_items_collection.find_one({
+            "$or": group_conditions
+        })
+
+    # Verifica outras referências ativas na Home.
+    home_conditions = []
+
+    if media_id:
+        home_conditions.append({"content_id": media_id})
+
+    if tab.get("url"):
+        home_conditions.append({"url": tab["url"]})
+
+    other_home_item = None
+
+    if home_conditions:
+        other_home_item = tabs_collection.find_one({
+            "_id": {"$ne": tab["_id"]},
+            "active": True,
+            "$or": home_conditions
+        })
+
+    has_other_references = bool(
+        other_group_item or other_home_item
+    )
+
+    return {
+        "media_id": media_id,
+        "media_type": media_type,
+        "url": tab.get("url"),
+        "has_other_references": has_other_references,
+        "history_id": str(history_result.inserted_id)
+    }
+
+
 def update_watched_item_thumb_status(history_id, thumb_removed):
     return watched_items_collection.update_one(
         {"_id": ObjectId(history_id)},

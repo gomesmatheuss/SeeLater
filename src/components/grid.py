@@ -56,6 +56,7 @@ class Grid(ft.Column):
             page=self.app_page,
             tags=self.service.get_video_tags(video),
             on_mark_watched=self.confirm_mark_as_watched,
+            on_delete_item=self.delete_home_item,
             on_load_info=self.load_tweet_info
         )
 
@@ -288,6 +289,42 @@ class Grid(ft.Column):
             self.app_page.open(
                 ft.SnackBar(
                     ft.Text("Não foi possível carregar as informações do tweet."),
+                    open=True
+                )
+            )
+
+    # ==================================
+    # EXCLUSÃO DE TWEETS DA HOME
+    # ==================================
+
+    def delete_home_item(self, item):
+
+        try:
+
+            self.service.delete_home_item(item)
+
+            self.update_cards(
+                hard_refresh=True
+            )
+
+            self.app_page.open(
+                ft.SnackBar(
+                    ft.Text("Tweet excluído da Home."),
+                    open=True
+                )
+            )
+
+        except Exception as e:
+
+            print(
+                f"Erro ao excluir tweet da Home: {e}"
+            )
+
+            self.app_page.open(
+                ft.SnackBar(
+                    ft.Text(
+                        "Não foi possível excluir o tweet."
+                    ),
                     open=True
                 )
             )

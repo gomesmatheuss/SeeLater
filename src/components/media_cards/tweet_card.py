@@ -161,6 +161,7 @@ class TweetCard(ft.Column):
         page: ft.Page,
         tags=None,
         on_delete_item=None,
+        on_move_item=None,
         on_load_info=None
     ):
         super().__init__()
@@ -169,6 +170,7 @@ class TweetCard(ft.Column):
         self.page = page
         self.tags = tags or []
         self.on_delete_item = on_delete_item
+        self.on_move_item = on_move_item
         self.on_load_info = on_load_info
 
         self.width = 280
@@ -360,6 +362,18 @@ class TweetCard(ft.Column):
                                         disabled=True
                                     ),
 
+                                    *(
+                                        [
+                                            ft.PopupMenuItem(
+                                                text="Mover Para Outro Grupo",
+                                                height=30,
+                                                on_click=self.move_to_another_group
+                                            )
+                                        ]
+                                        if self.on_move_item
+                                        else []
+                                    ),
+
                                     ft.PopupMenuItem(
                                         text="Mover Para o Topo",
                                         height=30,
@@ -372,7 +386,6 @@ class TweetCard(ft.Column):
                                         height=30,
                                         on_click=self.action_not_available,
                                         disabled=True
-                                        
                                     ),
 
                                     ft.PopupMenuItem(
@@ -525,6 +538,11 @@ class TweetCard(ft.Column):
             self.on_load_info(self.item)
         else:
             self.action_not_available(None)
+
+    def move_to_another_group(self, e):
+
+        if self.on_move_item:
+            self.on_move_item(self.item)
 
     def action_not_available(self, e):
 

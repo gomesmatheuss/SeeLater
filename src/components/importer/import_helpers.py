@@ -1,3 +1,4 @@
+
 from urllib.parse import urlparse, parse_qs
 from models.enums.media_type import MediaType
 
@@ -13,6 +14,10 @@ def detect_media_type(url):
         parsed = urlparse(url)
         hostname = parsed.netloc.lower().split(":")[0]
         path = parsed.path.lower()
+
+        # Imagens hospedadas diretamente no Twitter/X
+        if hostname == "pbs.twimg.com" and path.startswith("/media/"):
+            return MediaType.IMAGE.value
 
         youtube_domains = {
             "youtube.com",
@@ -31,17 +36,17 @@ def detect_media_type(url):
 
         if hostname in twitter_domains:
             if "/status/" in path:
-                return "twitter_tweet"
+                return MediaType.TWITTER_TWEET.value
 
         if hostname in youtube_domains:
             if path.startswith("/shorts/"):
-                return "youtube_shorts"
+                return MediaType.YOUTUBE_SHORTS.value
 
             if hostname == "youtu.be":
-                return "youtube_video"
+                return MediaType.YOUTUBE_VIDEO.value
 
             if path.startswith("/watch"):
-                return "youtube_video"
+                return MediaType.YOUTUBE_VIDEO.value
 
             if (
                 path.startswith("/@")
@@ -49,16 +54,16 @@ def detect_media_type(url):
                 or path.startswith("/c/")
                 or path.startswith("/user/")
             ):
-                return "youtube_channel"
+                return MediaType.YOUTUBE_CHANNEL.value
 
-        return "website"
+        return MediaType.WEBSITE.value
 
     except Exception:
-        return "website"
+        return MediaType.WEBSITE.value
 
 
 def extract_media_id(url, media_type):
-    if media_type == "twitter_tweet":
+    if media_type == MediaType.TWITTER_TWEET.value:
         try:
             parsed = urlparse(url)
             hostname = parsed.netloc.lower().split(":")[0]
@@ -86,7 +91,25 @@ def extract_media_id(url, media_type):
 
         return None
 
-    if media_type == "website":
+    if media_type == MediaType.IMAGE.value:
+        try:
+            parsed = urlparse(url)
+
+            if parsed.netloc.lower().split(":")[0] == "pbs.twimg.com":
+                import hashlib
+
+                image_hash = hashlib.sha1(
+                    url.encode("utf-8")
+                ).hexdigest()[:16]
+
+                return f"twitter_image_{image_hash}"
+
+        except Exception:
+            pass
+
+        return None
+
+    if media_type == MediaType.WEBSITE.value:
         try:
             parsed = urlparse(url)
 
@@ -111,7 +134,10 @@ def extract_media_id(url, media_type):
 
         return None
 
-    if media_type not in ("youtube_video", "youtube_shorts"):
+    if media_type not in (
+        MediaType.YOUTUBE_VIDEO.value,
+        MediaType.YOUTUBE_SHORTS.value
+    ):
         return None
 
     try:

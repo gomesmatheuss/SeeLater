@@ -9,8 +9,10 @@ from bs4 import BeautifulSoup
 from datetime import datetime
 from urllib.parse import urlparse
 from lxml import etree
+from PIL import Image
 
 from models.media_data import MediaData
+from models.enums.media_type import MediaType
 
 
 # ==================================
@@ -18,12 +20,19 @@ from models.media_data import MediaData
 # ==================================
 
 MEDIA_CACHE_DIR = "./storage/data/media"
+
 THUMBNAIL_DIR = os.path.join(
     MEDIA_CACHE_DIR,
     "thumbnails"
 )
 
+# Diretórios especiais para imagens do Twitter
+TWITTER_MEDIA_DIR = "./storage/data/tweets/media"
+TWITTER_THUMBNAIL_DIR = "./storage/data/tweets/thumbnails"
+
 os.makedirs(THUMBNAIL_DIR, exist_ok=True)
+os.makedirs(TWITTER_MEDIA_DIR, exist_ok=True)
+os.makedirs(TWITTER_THUMBNAIL_DIR, exist_ok=True)
 
 REQUEST_TIMEOUT = 30
 
@@ -40,6 +49,18 @@ HEADERS = {
 # IDENTIFICAÇÃO
 # ==================================
 
+def is_twitter_media_url(url):
+
+    parsed = urlparse(url)
+
+    hostname = (parsed.hostname or "").lower()
+
+    return (
+        hostname == "pbs.twimg.com"
+        and parsed.path.lower().startswith("/media/")
+    )
+
+
 def get_media_id(url, media_type):
 
     if "thingiverse.com" in url.lower():
@@ -52,6 +73,14 @@ def get_media_id(url, media_type):
         if match:
             return f"thingiverse_{match.group(1)}"
 
+    if is_twitter_media_url(url):
+
+        url_hash = hashlib.sha1(
+            url.encode("utf-8")
+        ).hexdigest()[:16]
+
+        return f"twitter_image_{url_hash}"
+
     url_hash = hashlib.sha1(
         url.encode("utf-8")
     ).hexdigest()[:16]
@@ -61,13 +90,17 @@ def get_media_id(url, media_type):
 
 def get_media_type(url):
 
-    hostname = urlparse(url).hostname or ""
-    hostname = hostname.lower()
+    if is_twitter_media_url(url):
+        return MediaType.IMAGE.value
+
+    hostname = (
+        urlparse(url).hostname or ""
+    ).lower()
 
     if hostname.endswith("thingiverse.com"):
-        return "website"
+        return MediaType.WEBSITE.value
 
-    return "website"
+    return MediaType.WEBSITE.value
 
 
 # ==================================
@@ -124,7 +157,11 @@ def get_generic_page_info(soup):
             {"property": "og:title"},
             {"name": "twitter:title"}
         )
-        or (soup.title.string.strip() if soup.title and soup.title.string else None)
+        or (
+            soup.title.get_text(strip=True)
+            if soup.title
+            else None
+        )
     )
 
     description = get_meta_content(
@@ -170,8 +207,9 @@ def get_thingiverse_info(soup):
     html = etree.HTML(str(soup))
 
     def get_xpath_text(xpath):
+
         result = html.xpath(xpath)
-        # print(">>>", str(result)[:500])
+
         if not result:
             return None
 
@@ -195,21 +233,16 @@ def get_thingiverse_info(soup):
         {"property": "og:image"}
     )
 
-    # Autor
     uploader = get_xpath_text(
         '//a[contains(@class, "DetailPageTitle__thingTitleLink")]'
     )
 
-    # print(">>>", uploader)
-
-    # Data de publicação
     upload_date = get_xpath_text(
         '//a[contains(@class, "DetailPageTitle__thingTitleLink")]/following-sibling::div/text()'
     )
 
     upload_date = parse_date(upload_date)
 
-    # Imagens adicionais
     media_files = []
 
     image_divs = html.xpath(
@@ -217,9 +250,11 @@ def get_thingiverse_info(soup):
     )
 
     for div in image_divs:
+
         images = div.xpath(".//img")
 
         for img in images:
+
             image_url = (
                 img.get("src")
                 or img.get("data-src")
@@ -227,6 +262,7 @@ def get_thingiverse_info(soup):
             )
 
             if image_url:
+
                 media_files.append({
                     "url": image_url,
                     "alt": img.get("alt")
@@ -247,10 +283,22 @@ def get_thingiverse_info(soup):
 # DOWNLOAD DE IMAGENS
 # ==================================
 
-def download_image(url, media_id):
+def download_image(
+    url,
+    media_id,
+    destination_dir=None
+):
 
     if not url:
         return None
+
+    if destination_dir is None:
+        destination_dir = THUMBNAIL_DIR
+
+    os.makedirs(
+        destination_dir,
+        exist_ok=True
+    )
 
     try:
 
@@ -276,7 +324,7 @@ def download_image(url, media_id):
         ) or ".jpg"
 
         destination = os.path.join(
-            THUMBNAIL_DIR,
+            destination_dir,
             f"{media_id}{extension}"
         )
 
@@ -317,6 +365,122 @@ def download_image(url, media_id):
 
 
 # ==================================
+# CRIAÇÃO DE THUMBNAIL
+# ==================================
+
+def create_thumbnail(
+    original_path,
+    media_id
+):
+
+    if not original_path:
+        return None
+
+    os.makedirs(
+        TWITTER_THUMBNAIL_DIR,
+        exist_ok=True
+    )
+
+    thumbnail_path = os.path.join(
+        TWITTER_THUMBNAIL_DIR,
+        f"{media_id}.jpg"
+    )
+
+    if os.path.isfile(thumbnail_path):
+        return thumbnail_path
+
+    try:
+
+        with Image.open(original_path) as image:
+
+            image.thumbnail(
+                (640, 360),
+                Image.Resampling.LANCZOS
+            )
+
+            if image.mode != "RGB":
+                image = image.convert("RGB")
+
+            image.save(
+                thumbnail_path,
+                "JPEG",
+                quality=85,
+                optimize=True
+            )
+
+        return thumbnail_path
+
+    except Exception as error:
+
+        print(
+            f"Erro ao criar thumbnail: {error}"
+        )
+
+        return None
+
+
+# ==================================
+# TWITTER - IMAGEM DIRETA
+# ==================================
+
+def get_twitter_image_info(item):
+
+    url = item.get("url")
+
+    media_id = (
+        item.get("media_id")
+        or item.get("content_id")
+        or get_media_id(
+            url,
+            MediaType.IMAGE.value
+        )
+    )
+
+    # Baixa a imagem original
+    original_path = download_image(
+        url,
+        media_id,
+        TWITTER_MEDIA_DIR
+    )
+
+    if not original_path:
+        return None
+
+    # Cria uma cópia reduzida para o card
+    thumbnail_path = create_thumbnail(
+        original_path,
+        media_id
+    )
+
+    # O título vem do importador, que já capturou
+    # o título da aba/página de origem.
+    title = (
+        item.get("title")
+        or "Imagem do Twitter"
+    )
+
+    return MediaData(
+        id=media_id,
+        url=url,
+        media_type=MediaType.IMAGE.value,
+        title=title,
+        description=None,
+        thumbnail_path=thumbnail_path or original_path,
+        uploader=None,
+        uploader_username=None,
+        upload_date=None,
+        last_update=datetime.now(),
+        media_files=[
+            {
+                "url": url,
+                "path": original_path
+            }
+        ],
+        active=True
+    )
+
+
+# ==================================
 # UTILITÁRIOS
 # ==================================
 
@@ -348,6 +512,18 @@ def get_generic_media_info(item):
 
     media_type = get_media_type(url)
 
+    # ==================================
+    # TWITTER - IMAGEM DIRETA
+    # ==================================
+
+    if is_twitter_media_url(url):
+
+        return get_twitter_image_info(item)
+
+    # ==================================
+    # IDENTIFICAÇÃO
+    # ==================================
+
     media_id = (
         item.get("media_id")
         or item.get("content_id")
@@ -364,13 +540,13 @@ def get_generic_media_info(item):
         "html.parser"
     )
 
-    # ==================================
-    # THINGIVERSE
-    # ==================================
-
     hostname = (
         urlparse(url).hostname or ""
     ).lower()
+
+    # ==================================
+    # THINGIVERSE
+    # ==================================
 
     if hostname.endswith("thingiverse.com"):
 

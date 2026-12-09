@@ -1,4 +1,5 @@
 import flet as ft
+from models.enums.media_type import MediaType
 
 
 class GenericMediaCard(ft.Column):
@@ -8,7 +9,9 @@ class GenericMediaCard(ft.Column):
         item: dict,
         page: ft.Page,
         tags=None,
-        on_load_info=None
+        on_load_info=None,
+        on_move_item=None,
+        on_delete_item=None
     ):
         super().__init__()
 
@@ -16,12 +19,75 @@ class GenericMediaCard(ft.Column):
         self.page = page
         self.tags = tags or []
         self.on_load_info = on_load_info
+        self.on_move_item = on_move_item
+        self.on_delete_item = on_delete_item
 
         self.width = 280
         self.alignment = ft.MainAxisAlignment.START
 
         title = item.get("title") or "Título não disponível"
         url = item.get("url") or ""
+
+        # ==================================
+        # MENU DE AÇÕES
+        # ==================================
+
+        menu_items = [
+            ft.PopupMenuItem(
+                text="Marcar Como Visto",
+                height=30,
+                on_click=self.action_not_available,
+                disabled=True
+            )
+        ]
+
+        # Mover para outro grupo só fica disponível
+        # quando a página fornece o callback.
+        if self.on_move_item:
+
+            menu_items.append(
+                ft.PopupMenuItem(
+                    text="Mover Para Outro Grupo",
+                    height=30,
+                    on_click=self.move_to_another_group
+                )
+            )
+
+        menu_items.extend([            
+            ft.PopupMenuItem(
+                text="Mover Para o Topo",
+                height=30,
+                on_click=self.action_not_available,
+                disabled=True
+            ),
+            ft.PopupMenuItem(
+                text="Mover Para Último",
+                height=30,
+                on_click=self.action_not_available,
+                disabled=True
+            ),
+            ft.PopupMenuItem(
+                text="Carregar Informações",
+                height=30,
+                on_click=self.load_info,
+                disabled=self.on_load_info is None
+            ),
+            ft.PopupMenuItem(
+                text="Ocultar",
+                height=30,
+                on_click=self.action_not_available,
+                disabled=True
+            ),
+            ft.PopupMenuItem(
+                text="Excluir",
+                height=30,
+                on_click=self.confirm_delete
+            )
+        ])
+
+        # ==================================
+        # CONTEÚDO DO CARD
+        # ==================================
 
         self.controls = [
             # Imagem ou placeholder
@@ -37,7 +103,11 @@ class GenericMediaCard(ft.Column):
                                 src=item["thumbnail_path"],
                                 width=280,
                                 height=157.5,
-                                fit=ft.ImageFit.COVER
+                                fit=(
+                                    ft.ImageFit.CONTAIN
+                                    if item.get("media_type") == MediaType.IMAGE.value
+                                    else ft.ImageFit.COVER
+                                )
                             )
                             if item.get("thumbnail_path")
                             else ft.Container(
@@ -150,49 +220,7 @@ class GenericMediaCard(ft.Column):
                                 padding=1,
                                 menu_padding=1,
                                 width=25,
-                                items=[
-                                    ft.PopupMenuItem(
-                                        text="Marcar Como Visto",
-                                        height=30,
-                                        on_click=self.action_not_available,
-                                        disabled=True
-                                    ),
-                    
-                                    ft.PopupMenuItem(
-                                        text="Mover Para o Topo",
-                                        height=30,
-                                        on_click=self.action_not_available,
-                                        disabled=True
-                                    ),
-                    
-                                    ft.PopupMenuItem(
-                                        text="Mover Para Último",
-                                        height=30,
-                                        on_click=self.action_not_available,
-                                        disabled=True
-                                    ),
-                    
-                                    ft.PopupMenuItem(
-                                        text="Carregar Informações",
-                                        height=30,
-                                        on_click=self.load_info,
-                                        disabled=self.on_load_info is None
-                                    ),
-                    
-                                    ft.PopupMenuItem(
-                                        text="Ocultar",
-                                        height=30,
-                                        on_click=self.action_not_available,
-                                        disabled=True
-                                    ),
-                    
-                                    ft.PopupMenuItem(
-                                        text="Excluir",
-                                        height=30,
-                                        on_click=self.action_not_available,
-                                        disabled=True
-                                    )
-                                ]
+                                items=menu_items
                             )
                         ]
                     )
@@ -205,6 +233,10 @@ class GenericMediaCard(ft.Column):
             self.controls.append(
                 self.create_tags_bar()
             )
+
+    # ==================================
+    # COPIAR URL
+    # ==================================
 
     def copy_url_to_clipboard(self, e):
 
@@ -223,6 +255,10 @@ class GenericMediaCard(ft.Column):
                 open=True
             )
         )
+
+    # ==================================
+    # BARRA DE TAGS
+    # ==================================
 
     def create_tags_bar(self):
 
@@ -305,10 +341,68 @@ class GenericMediaCard(ft.Column):
             duration=200
         )
 
+    # ==================================
+    # CARREGAR INFORMAÇÕES
+    # ==================================
+
     def load_info(self, e):
 
         if self.on_load_info:
             self.on_load_info(self.item)
+
+    # ==================================
+    # MOVER PARA OUTRO GRUPO
+    # ==================================
+
+    def move_to_another_group(self, e):
+
+        if self.on_move_item:
+            self.on_move_item(self.item)
+
+    # ==================================
+    # EXCLUIR ITEM
+    # ==================================
+
+    def confirm_delete(self, e):
+
+        title = self.item.get("title") or "este item"
+
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Excluir Item"),
+            content=ft.Text(
+                f'Deseja realmente excluir "{title}"? '
+                "Esta ação não poderá ser desfeita."
+            ),
+            actions=[
+                ft.TextButton(
+                    "Cancelar",
+                    on_click=lambda e: self.page.close(dialog)
+                ),
+
+                ft.TextButton(
+                    "Excluir",
+                    on_click=lambda e: self.delete_item(dialog)
+                )
+            ],
+            actions_alignment=ft.MainAxisAlignment.END
+        )
+
+        self.page.open(dialog)
+
+    def delete_item(self, dialog):
+
+        self.page.close(dialog)
+
+        if self.on_delete_item:
+            self.on_delete_item(self.item)
+
+        else:
+            self.action_not_available(None)
+
+    # ==================================
+    # AÇÃO NÃO DISPONÍVEL
+    # ==================================
 
     def action_not_available(self, e):
 
