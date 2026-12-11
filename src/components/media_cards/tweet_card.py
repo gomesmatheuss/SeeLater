@@ -209,12 +209,53 @@ class TweetCard(ft.Column):
 
         else:
             media_label = None
+     
+        load_status = item.get("load_status")
 
-        load_failed = (
-            item.get("load_status") == LoadStatus.LOAD_FAILED.value
+        load_failed_401 = (
+            load_status == LoadStatus.LOAD_FAILED_401.value
         )
 
-        if load_failed:
+        load_failed = (
+            load_status == LoadStatus.LOAD_FAILED.value
+        )
+
+        if load_failed_401:
+
+            thumbnail_content = ft.Container(
+                width=280,
+                height=157.5,
+                bgcolor=ft.Colors.BLUE_GREY_900,
+                padding=16,
+                alignment=ft.alignment.center,
+                content=ft.Column(
+                    spacing=8,
+                    alignment=ft.MainAxisAlignment.CENTER,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Icon(
+                            ft.Icons.LOCK_OUTLINE,
+                            size=38,
+                            color=ft.Colors.ORANGE_400
+                        ),
+                        ft.Text(
+                            value="Perfil protegido ou acesso restrito",
+                            size=13,
+                            color=ft.Colors.WHITE,
+                            weight=ft.FontWeight.BOLD,
+                            text_align=ft.TextAlign.CENTER
+                        ),
+                        ft.Text(
+                            value="Não foi possível acessar as informações deste tweet.",
+                            size=11,
+                            color=ft.Colors.GREY_400,
+                            text_align=ft.TextAlign.CENTER
+                        )
+                    ]
+                )
+            )
+
+        elif load_failed:
 
             thumbnail_content = ft.Container(
                 width=280,
@@ -249,7 +290,7 @@ class TweetCard(ft.Column):
                 )
             )
 
-        elif media_files or item.get("load_status") == LoadStatus.JSON_IMPORTED.value:
+        elif media_files or load_status == LoadStatus.JSON_IMPORTED.value:
 
             thumbnail_content = (
                 ft.Image(

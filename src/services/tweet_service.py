@@ -24,6 +24,12 @@ for directory in [TWEET_THUMBNAIL_DIR, TWEET_MEDIA_DIR]:
     pathlib.Path(directory).mkdir(parents=True, exist_ok=True)
 
 
+class TweetLoadError(Exception):
+    def __init__(self, status_code):
+        self.status_code = status_code
+        super().__init__(f"Erro HTTP FxTwitter: {status_code}")
+
+
 def get_tweet_thumbnail_path(tweet_id):
     if not tweet_id:
         return None
@@ -238,6 +244,9 @@ def get_tweet_info(tab):
                 response.read().decode("utf-8")
             )
 
+        if result.get("code") == 401:
+            raise TweetLoadError(401)
+
         if result.get("code") != 200:
             print("FxTwitter não retornou uma publicação válida.")
             return None
@@ -286,6 +295,10 @@ def get_tweet_info(tab):
 
     except urllib.error.HTTPError as error:
         print(f"Erro HTTP FxTwitter: {error.code}")
+
+        if error.code == 401:
+            raise TweetLoadError(401)
+
         return None
 
     except urllib.error.URLError as error:
@@ -346,28 +359,38 @@ def load_and_save_tweet_info(item):
         print(f"Informações do tweet {tweet_id} salvas com sucesso.")
         return media_dict
 
+    except TweetLoadError as e:
+        print(f"Erro ao carregar tweet {tweet_id}: {e}")
+
+        load_status = LoadStatus.LOAD_FAILED_401.value
+
     except Exception as e:
         print(f"Erro ao carregar tweet {tweet_id}: {e}")
 
-        # Registra a falha em media_data.
-        save_media_data({
-            "id": tweet_id,
-            "url": url,
-            "media_type": "twitter_tweet",
-            "load_status": LoadStatus.LOAD_FAILED.value
-        })
+        load_status = LoadStatus.LOAD_FAILED.value
 
-        # Registra a falha no item específico do grupo.
-        update_group_item(
-            item["group_id"],
-            item["_id"],
-            {
-                "load_status": LoadStatus.LOAD_FAILED.value
-            }
-        )
+    # Registra o status da falha em media_data.
+    save_media_data({
+        "id": tweet_id,
+        "url": url,
+        "media_type": "twitter_tweet",
+        "load_status": load_status
+    })
 
-        return None
+    # Registra o status da falha no item específico do grupo.
+    update_group_item(
+        item["group_id"],
+        item["_id"],
+        {
+            "load_status": load_status
+        }
+    )
 
+    print(
+        f"Status do tweet {tweet_id} atualizado para {load_status}."
+    )
+
+    return None
 
 def mark_tweet_load_failed(item):
 
